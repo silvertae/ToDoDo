@@ -47,6 +47,13 @@ struct RootView: View {
         .environment(appState)  // 하위 뷰들이 @Environment(AppState.self)로 꺼내 쓴다
         .preferredColorScheme(appearance.colorScheme)
         .focusedSceneValue(\.shellActions, actions)
+        // 그룹·태그가 늘거나 줄면, 선택한 그룹·태그가 사라졌는지 확인한다.
+        .onChange(of: groups.count) {
+            appState.validateSidebar(groups: groups, tags: tags)
+        }
+        .onChange(of: tags.count) {
+            appState.validateSidebar(groups: groups, tags: tags)
+        }
         // 자정이 지나거나 앱으로 돌아오면 "오늘"을 다시 계산한다.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             appState.refreshToday()
