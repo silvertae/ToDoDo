@@ -34,6 +34,31 @@ final class AppState {
     var rules: ListRules { ListRules(today: today, calendar: calendar) }
     var dueText: DueText { DueText(today: today, calendar: calendar) }
 
+    /// 선택한 그룹·태그가 사라졌으면 오늘로 돌아간다.
+    func validateSidebar(groups: [TodoGroup], tags: [TodoTag]) {
+        switch sidebar {
+        case .group(let id):
+            if !groups.contains(where: { $0.persistentModelID == id }) { sidebar = .smart(.today) }
+        case .tag(let id):
+            if !tags.contains(where: { $0.persistentModelID == id }) { sidebar = .smart(.today) }
+        case .smart, .unclassified:
+            break
+        }
+    }
+
+    /// 그룹을 지운다. 보고 있던 그룹이면 먼저 오늘로 옮긴 뒤 지우고 저장한다.
+    func deleteGroup(_ group: TodoGroup, in context: ModelContext) {
+        if sidebar == .group(group.persistentModelID) {
+            sidebar = .smart(.today)
+        }
+        GroupEditing.delete(group, in: context)
+        do {
+            try context.save()
+        } catch {
+            assertionFailure("저장 실패: \(error)")
+        }
+    }
+
     /// 지금 사이드바 선택에 맞는 기본값으로 새 할 일을 만들고 선택한다.
     /// groups/tags: 선택된 식별자를 실제 모델로 찾기 위한 목록.
     @discardableResult
@@ -51,7 +76,13 @@ final class AppState {
             if let tag = tags.first(where: { $0.persistentModelID == id }) {
                 item.tags = [tag]
             }
-        case .smart(.upcoming), .smart(.logbook), .unclassified:
+        case .smart(.upcoming):
+            item.whenDate = QuickDate.tomorrow.date(today: today, calendar: calendar)
+        case .smart(.logbook):
+            // 완료 기록 화면에서는 새 할 일이 안 보이므로 오늘로 옮긴다.
+            sidebar = .smart(.today)
+            item.whenDate = today
+        case .unclassified:
             break
         }
         // 저장 전 ID는 임시값이라 저장 후 바뀐다. 먼저 저장해 영구 ID로 선택한다.
