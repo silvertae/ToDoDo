@@ -34,7 +34,7 @@ struct GroupColorPalette: View {
             RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem)
                 .fill(option.color)
                 .frame(width: 24, height: 24)
-                .padding(3)
+                .padding(Metrics.s4)
                 .overlay {
                     // 지금 색에는 강조색 테두리
                     RoundedRectangle(cornerRadius: Metrics.radiusControl)

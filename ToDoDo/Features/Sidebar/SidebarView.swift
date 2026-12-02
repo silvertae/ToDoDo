@@ -14,8 +14,8 @@ struct SidebarView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 이름 편집 중인 그룹 (한 번에 하나)
     @State private var editingGroupID: PersistentIdentifier?
-    /// 삭제 확인 창에 띄울 그룹 (nil이면 창 닫힘)
-    @State private var groupToDelete: TodoGroup?
+    /// 삭제 확인 창에 띄울 내용 (nil이면 창 닫힘). 모델 대신 값만 담아, 지운 뒤에 다시 읽혀도 안전하다.
+    @State private var pendingDelete: PendingGroupDelete?
     /// 끌어다 놓기 중 위에 올라와 있는 그룹 줄
     @State private var dropTargetID: PersistentIdentifier?
 
@@ -78,22 +78,28 @@ struct SidebarView: View {
                 .padding(Metrics.s8)
         }
         .background(Theme.side)
+        // 다른 줄을 고르면 이름 편집을 끝낸다(확정은 GroupRow가 한다). 새로 만든 그룹처럼
+        // 고른 그룹이 바로 편집 중인 그룹이면 그대로 둔다.
+        .onChange(of: appState.sidebar) { _, selection in
+            if let editing = editingGroupID, selection != .group(editing) {
+                editingGroupID = nil
+            }
+        }
         // .confirmationDialog: 확인 창. presenting에 넘긴 값이 있을 때만 버튼 클로저가 그 값을 받는다.
         .confirmationDialog(
-            deleteTitle,
+            pendingDelete.map { "‘\($0.name)’ 그룹을 삭제할까요?" } ?? "",
             isPresented: Binding(
-                get: { groupToDelete != nil },
-                set: { if !$0 { groupToDelete = nil } }
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
             ),
             titleVisibility: .visible,
-            presenting: groupToDelete
-        ) { group in
-            Button("삭제", role: .destructive) { delete(group) }
+            presenting: pendingDelete
+        ) { pending in
+            Button("삭제", role: .destructive) { delete(pending) }
             Button("취소", role: .cancel) {}
-        } message: { group in
-            let n = group.items?.count ?? 0  // 미완료 + 완료 모두
-            if n > 0 {
-                Text("할 일 \(n)개는 미분류로 옮겨집니다.")
+        } message: { pending in
+            if pending.itemCount > 0 {
+                Text("할 일 \(pending.itemCount)개는 미분류로 옮겨집니다.")
             }
         }
     }
@@ -109,10 +115,23 @@ struct SidebarView: View {
             // "이 그룹이 편집 중인가"를 Bool 바인딩으로 바꿔 넘긴다.
             isEditing: Binding(
                 get: { editingGroupID == id },
-                set: { editingGroupID = $0 ? id : nil }
+                set: { editing in
+                    if editing {
+                        editingGroupID = id
+                    } else if editingGroupID == id {
+                        // 다른 그룹이 이미 편집을 시작했으면 그 편집은 건드리지 않는다.
+                        editingGroupID = nil
+                    }
+                }
             ),
             onSelect: { appState.sidebar = .group(id) },
-            onDelete: { groupToDelete = group }
+            onDelete: {
+                pendingDelete = PendingGroupDelete(
+                    id: id,
+                    name: group.name,
+                    itemCount: group.items?.count ?? 0  // 미완료 + 완료 모두
+                )
+            }
         )
         .overlay {
             // 끌어다 놓을 자리 표시
@@ -121,13 +140,7 @@ struct SidebarView: View {
                     .strokeBorder(Theme.focusRing, lineWidth: 2)
             }
         }
-        // .draggable: 이 줄을 끌 수 있게 한다. 끄는 동안 건네는 값은 그룹 식별자 문자열.
-        .draggable(GroupDrag.payload(for: group)) {
-            GroupRow(group: group, count: count, isSelected: false, isEditing: .constant(false),
-                     onSelect: {}, onDelete: {})
-                .frame(width: Metrics.sidebarWidth - Metrics.s16)
-                .background(Theme.side)
-        }
+        // 끌기(.draggable)는 GroupRow 안에서 붙인다 (이름 편집 중에는 끄기 위해).
         // .dropDestination: 다른 그룹 줄을 이 줄 위에 놓으면 그 자리로 옮긴다.
         .dropDestination(for: String.self) { payloads, _ in
             guard let payload = payloads.first else { return false }
@@ -163,26 +176,23 @@ struct SidebarView: View {
         .buttonStyle(.plain)
     }
 
-    private var deleteTitle: String {
-        guard let group = groupToDelete else { return "" }
-        return "‘\(group.name)’ 그룹을 삭제할까요?"
-    }
-
-    private func delete(_ group: TodoGroup) {
-        if editingGroupID == group.persistentModelID {
+    /// 확인을 누른 순간에만 식별자로 실제 그룹을 찾아 지운다.
+    private func delete(_ pending: PendingGroupDelete) {
+        pendingDelete = nil
+        guard let group = groups.first(where: { $0.persistentModelID == pending.id }) else { return }
+        if editingGroupID == pending.id {
             editingGroupID = nil
         }
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
             appState.deleteGroup(group, in: modelContext)
         }
-        groupToDelete = nil
     }
 
     /// 끌어 온 그룹을 target 자리로 옮긴다. target보다 아래로 옮기면 target 뒤, 위로 옮기면 target 앞.
     private func moveGroup(payload: String, onto target: TodoGroup) -> Bool {
         dropTargetID = nil
-        guard !payload.isEmpty,
-              let from = groups.firstIndex(where: { GroupDrag.payload(for: $0) == payload }),
+        guard let draggedID = GroupDrag.id(from: payload),
+              let from = groups.firstIndex(where: { $0.persistentModelID == draggedID }),
               let to = groups.firstIndex(where: { $0.persistentModelID == target.persistentModelID }),
               from != to
         else { return false }
@@ -273,12 +283,11 @@ struct SidebarView: View {
     }
 }
 
-/// 그룹 끌어다 놓기에서 주고받는 문자열. 영구 식별자를 JSON으로 바꿔 담는다.
-private enum GroupDrag {
-    static func payload(for group: TodoGroup) -> String {
-        guard let data = try? JSONEncoder().encode(group.persistentModelID) else { return "" }
-        return "todo-group:" + (String(data: data, encoding: .utf8) ?? "")
-    }
+/// 삭제 확인 창에 넘기는 값. 모델(TodoGroup)을 들고 있지 않는다.
+private struct PendingGroupDelete {
+    let id: PersistentIdentifier
+    let name: String
+    let itemCount: Int
 }
 
 /// 사이드바 한 줄. leading: 앞쪽 아이콘을 만드는 클로저(선택 여부를 받는다).

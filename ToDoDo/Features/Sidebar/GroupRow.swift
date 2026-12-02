@@ -20,23 +20,37 @@ struct GroupRow: View {
 
     var body: some View {
         HStack(spacing: Metrics.s8) {
+            // 색 점은 팔레트만 연다 (줄 선택 제스처는 오른쪽 이름 영역에만 붙인다)
             colorButton
+                .padding(.vertical, Metrics.s4)
             if isEditing {
-                nameField
+                // 편집 중에는 끌기·탭 제스처를 붙이지 않아 입력창 안 글자 선택이 그대로 된다.
+                HStack(spacing: Metrics.s8) {
+                    nameField
+                    countText
+                }
+                .padding(.vertical, Metrics.s4)
+                .padding(.trailing, Metrics.s8)
             } else {
-                Text(group.name)
-                    .font(isSelected ? Typography.sidebarItemSelected : Typography.sidebarItem)
-                    .foregroundStyle(isSelected ? Theme.ink : Theme.muted)
-                    .lineLimit(1)
+                HStack(spacing: Metrics.s8) {
+                    Text(group.name)
+                        .font(isSelected ? Typography.sidebarItemSelected : Typography.sidebarItem)
+                        .foregroundStyle(isSelected ? Theme.ink : Theme.muted)
+                        .lineLimit(1)
+                    Spacer(minLength: Metrics.s4)
+                    countText
+                }
+                .padding(.vertical, Metrics.s4)
+                .padding(.trailing, Metrics.s8)
+                .contentShape(Rectangle())  // 빈 곳을 눌러도 반응하게
+                // 더블클릭 → 이름 편집. 한 번 클릭(선택)은 함께(simultaneous) 처리해서 기다림 없이 바로 선택된다.
+                .onTapGesture(count: 2) { startEditing() }
+                .simultaneousGesture(TapGesture().onEnded { onSelect() })
+                // .draggable: 이 줄을 끌 수 있게 한다. 끄는 동안 건네는 값은 그룹 식별자 문자열.
+                .draggable(GroupDrag.payload(for: group)) { dragPreview }
             }
-            Spacer(minLength: Metrics.s4)
-            Text("\(count)")
-                .font(Typography.caption)
-                .foregroundStyle(Theme.subtle)
         }
         .padding(.leading, Metrics.s4)
-        .padding(.trailing, Metrics.s8)
-        .padding(.vertical, Metrics.s4)
         .background(isSelected ? Theme.sel : Color.clear,
                     in: RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem))
         .overlay {
@@ -44,16 +58,36 @@ struct GroupRow: View {
                 RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem).strokeBorder(Theme.line)
             }
         }
-        .contentShape(Rectangle())  // 빈 곳을 눌러도 반응하게
-        // 더블클릭 → 이름 편집. 한 번 클릭(선택)은 함께(simultaneous) 처리해서 기다림 없이 바로 선택된다.
-        .onTapGesture(count: 2) { startEditing() }
-        .simultaneousGesture(TapGesture().onEnded { onSelect() })
+        // 편집이 끝나면(↩, 포커스 해제, 다른 그룹 편집·선택 등 어떤 이유든) 입력한 이름을 확정한다.
+        .onChange(of: isEditing) { wasEditing, editing in
+            if wasEditing && !editing { applyDraft() }
+        }
         // .contextMenu: 우클릭하면 뜨는 메뉴
         .contextMenu {
             Button("이름 변경") { startEditing() }
             Button("그룹 삭제", role: .destructive) { onDelete() }
         }
         .accessibilityAddTraits(.isButton)
+    }
+
+    private var countText: some View {
+        Text("\(count)")
+            .font(Typography.caption)
+            .foregroundStyle(Theme.subtle)
+    }
+
+    // 끄는 동안 마우스 옆에 보이는 모양
+    private var dragPreview: some View {
+        HStack(spacing: Metrics.s8) {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(group.color.color)
+                .frame(width: 10, height: 10)
+            Text(group.name)
+                .font(Typography.sidebarItem)
+                .foregroundStyle(Theme.ink)
+        }
+        .padding(Metrics.s8)
+        .background(Theme.sel, in: RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem))
     }
 
     // 색 점. 누르면 팔레트 팝오버가 점 아래에 뜬다.
@@ -101,10 +135,10 @@ struct GroupRow: View {
             .font(Typography.sidebarItemSelected)
             .foregroundStyle(Theme.ink)
             .focused($nameFocused)
-            .onSubmit { commit() }  // ↩ 누르면 확정
-            // 커서가 빠져나가면(다른 곳 클릭) 확정
+            .onSubmit { isEditing = false }  // ↩ 누르면 편집 끝 → onChange(of: isEditing)에서 확정
+            // 커서가 빠져나가면(다른 곳 클릭) 편집 끝
             .onChange(of: nameFocused) { _, focused in
-                if !focused { commit() }
+                if !focused { isEditing = false }
             }
             // .task: 뷰가 나타난 직후 한 번 실행. 지금 이름을 채우고 커서를 넣는다.
             .task {
@@ -117,11 +151,13 @@ struct GroupRow: View {
         isEditing = true
     }
 
-    private func commit() {
-        guard isEditing else { return }  // ↩와 포커스 해제가 겹쳐도 한 번만
+    /// 입력한 이름을 확정한다. 편집이 끝날 때 한 번만 불린다.
+    private func applyDraft() {
+        // 그룹이 이미 지워졌으면(삭제와 편집 종료가 겹친 경우) 건드리지 않는다.
+        guard group.modelContext != nil, !group.isDeleted else { return }
         GroupEditing.rename(group, to: draft)  // 빈 이름이면 원래 이름 유지
+        draft = ""  // 다음 편집에 지난 입력이 남지 않게
         save()
-        isEditing = false
     }
 
     private func save() {
@@ -150,4 +186,23 @@ struct GroupRow: View {
     .background(Theme.side)
     .modelContainer(container)
     .preferredColorScheme(.dark)
+}
+
+/// 그룹 끌어다 놓기에서 주고받는 문자열. 영구 식별자를 JSON으로 바꿔 담는다.
+enum GroupDrag {
+    private static let prefix = "todo-group:"
+
+    static func payload(for group: TodoGroup) -> String {
+        guard let data = try? JSONEncoder().encode(group.persistentModelID),
+              let json = String(data: data, encoding: .utf8)
+        else { return "" }
+        return prefix + json
+    }
+
+    /// 문자열을 다시 식별자로 푼다. 우리 앱의 그룹 끌기가 아니면 nil.
+    static func id(from payload: String) -> PersistentIdentifier? {
+        guard payload.hasPrefix(prefix) else { return nil }
+        let data = Data(payload.dropFirst(prefix.count).utf8)
+        return try? JSONDecoder().decode(PersistentIdentifier.self, from: data)
+    }
 }
