@@ -1,32 +1,21 @@
-//
-//  ToDoDoApp.swift
-//  ToDoDo
-//
-//  Created by 김은태 on 12/2/26.
-//
-
 import SwiftUI
 import SwiftData
 
 @main
 struct ToDoDoApp: App {
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Item.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-
+    // 앱 전체가 공유하는 저장소. 만들지 못하면 앱을 계속할 수 없으므로 fatalError.
+    private let container: ModelContainer = {
         do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
+            return try AppSchema.makeContainer(inMemory: false)
         } catch {
-            fatalError("Could not create ModelContainer: \(error)")
+            fatalError("ModelContainer 생성 실패: \(error)")
         }
     }()
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
         }
-        .modelContainer(sharedModelContainer)
+        .modelContainer(container)
     }
 }
