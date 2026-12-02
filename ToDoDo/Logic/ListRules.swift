@@ -55,21 +55,39 @@ struct ListRules {
 
     /// 미완료만. group이 nil이면 미분류
     func items(in group: TodoGroup?, from all: [TodoItem]) -> [TodoItem] {
-        TodoSort.sorted(all.filter { item in
-            guard !item.isCompleted else { return false }
-            guard let group else { return item.group == nil }
-            return item.group?.persistentModelID == group.persistentModelID
-        })
+        TodoSort.sorted(all.filter { matches($0, group: group) })
     }
 
     /// 미완료만
     func items(tagged tag: TodoTag, from all: [TodoItem]) -> [TodoItem] {
-        TodoSort.sorted(all.filter { item in
-            !item.isCompleted && (item.tags ?? []).contains { $0.persistentModelID == tag.persistentModelID }
-        })
+        TodoSort.sorted(all.filter { matches($0, tag: tag) })
     }
 
+    // 개수만 필요할 때는 정렬하지 않고 걸러서 센다 (items(...).count와 같은 값)
     func count(for list: SmartList, from all: [TodoItem]) -> Int {
-        items(for: list, from: all).count
+        switch list {
+        case .today: return all.filter(isInToday).count
+        case .upcoming: return all.filter(isUpcoming).count
+        case .pinned: return all.filter { $0.isPinned && !$0.isCompleted }.count
+        case .logbook: return all.filter(\.isCompleted).count
+        }
+    }
+
+    func count(in group: TodoGroup?, from all: [TodoItem]) -> Int {
+        all.filter { matches($0, group: group) }.count
+    }
+
+    func count(tagged tag: TodoTag, from all: [TodoItem]) -> Int {
+        all.filter { matches($0, tag: tag) }.count
+    }
+
+    private func matches(_ item: TodoItem, group: TodoGroup?) -> Bool {
+        guard !item.isCompleted else { return false }
+        guard let group else { return item.group == nil }
+        return item.group?.persistentModelID == group.persistentModelID
+    }
+
+    private func matches(_ item: TodoItem, tag: TodoTag) -> Bool {
+        !item.isCompleted && (item.tags ?? []).contains { $0.persistentModelID == tag.persistentModelID }
     }
 }

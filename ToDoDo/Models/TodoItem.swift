@@ -31,8 +31,12 @@ final class TodoItem {
     var isCompleted: Bool { completedAt != nil }
 
     /// 제목이 비었거나 공백뿐이면 "제목 없음"
+    var hasTitle: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var displayTitle: String {
-        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "제목 없음" : title
+        hasTitle ? title : "제목 없음"
     }
 
     var sortedSubtasks: [Subtask] {

@@ -99,7 +99,8 @@ struct TaskListView: View {
     // MARK: - 카드
 
     private func card(_ sections: [ListSection]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // LazyVStack: 화면에 보이는 줄만 만든다 (할 일이 많아도 빠르게)
+        LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(sections.filter { !$0.items.isEmpty }) { section in
                 if let title = section.title {
                     Text(title)
@@ -111,7 +112,7 @@ struct TaskListView: View {
                         .padding(.bottom, Metrics.s4)
                 }
                 ForEach(section.items) { item in
-                    TaskRowView(item: item)
+                    TaskRowView(item: item, isSelected: appState.selectedItemID == item.persistentModelID)
                     Rectangle().fill(Theme.line).frame(height: 1)  // 줄 사이 구분선
                 }
             }

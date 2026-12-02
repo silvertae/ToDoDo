@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import AppKit
+import Combine  // .receive(on:) 사용
 
 /// 메뉴 명령(⌘N, ⌘1~4, ⌘⇧L)이 부를 동작 묶음. RootView가 만들어 메뉴 쪽으로 넘긴다.
 struct ShellActions {
@@ -47,11 +48,15 @@ struct RootView: View {
         .preferredColorScheme(appearance.colorScheme)
         .focusedSceneValue(\.shellActions, actions)
         // 자정이 지나거나 앱으로 돌아오면 "오늘"을 다시 계산한다.
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             appState.refreshToday()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             appState.refreshToday()
+        }
+        // 앱이 꺼지기 직전에 한 번 저장한다 (제목·메모·완료 편집이 자동 저장만 믿지 않도록).
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            try? modelContext.save()
         }
     }
 

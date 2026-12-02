@@ -12,6 +12,7 @@ struct SidebarView: View {
     @Query(sort: \TodoTag.name) private var tags: [TodoTag]
 
     var body: some View {
+        let rules = appState.rules  // 줄마다 새로 만들지 않도록 한 번만
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -21,7 +22,7 @@ struct SidebarView: View {
                     ForEach(SmartList.allCases) { list in
                         SidebarRow(
                             title: list.title,
-                            count: list == .logbook ? nil : appState.rules.count(for: list, from: items),
+                            count: list == .logbook ? nil : rules.count(for: list, from: items),
                             isSelected: appState.sidebar == .smart(list)
                         ) { selected in
                             Image(systemName: list.symbol)
@@ -37,7 +38,7 @@ struct SidebarView: View {
                         ForEach(groups) { group in
                             SidebarRow(
                                 title: group.name,
-                                count: appState.rules.items(in: group, from: items).count,
+                                count: rules.count(in: group, from: items),
                                 isSelected: appState.sidebar == .group(group.persistentModelID)
                             ) { _ in
                                 colorDot(group.color.color)
@@ -48,7 +49,7 @@ struct SidebarView: View {
                     }
 
                     // 미분류: 미완료 할 일이 있을 때만
-                    let unclassified = appState.rules.items(in: nil, from: items).count
+                    let unclassified = rules.count(in: nil, from: items)
                     if unclassified > 0 {
                         SidebarRow(title: "미분류", count: unclassified,
                                    isSelected: appState.sidebar == .unclassified) { _ in

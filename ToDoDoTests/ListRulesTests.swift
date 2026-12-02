@@ -155,4 +155,37 @@ struct ListRulesTests {
         #expect(sections[0].day == testCalendar.startOfDay(for: day(2026, 12, 5)))
         #expect(sections[1].items.map(\.title) == ["b"])
     }
+
+    @Test func 개수_도우미는_items_개수와_같다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)  // 컨테이너를 변수로 붙들어 둔다
+        let context = container.mainContext
+        let group = TodoGroup()
+        let tag = TodoTag()
+        context.insert(group)
+        context.insert(tag)
+        let all = [
+            make("a", when: day(2026, 12, 2), pinned: true),
+            make("b", deadline: day(2026, 12, 1)),
+            make("c", when: day(2026, 12, 5)),
+            make("d", deadline: day(2026, 12, 9), pinned: true),
+            make("e", completed: day(2026, 12, 1)),
+            make("f", when: day(2026, 12, 2), completed: day(2026, 12, 2)),
+            make("g"),
+        ]
+        all.forEach(context.insert)
+        all[0].group = group
+        all[2].group = group
+        all[4].group = group
+        all[1].tags = [tag]
+        all[5].tags = [tag]
+
+        for list in SmartList.allCases {
+            #expect(rules.count(for: list, from: all) == rules.items(for: list, from: all).count)
+        }
+        #expect(rules.count(in: group, from: all) == rules.items(in: group, from: all).count)
+        #expect(rules.count(in: nil, from: all) == rules.items(in: nil, from: all).count)
+        #expect(rules.count(tagged: tag, from: all) == rules.items(tagged: tag, from: all).count)
+        #expect(rules.count(in: group, from: all) == 2)
+        #expect(rules.count(tagged: tag, from: all) == 1)
+    }
 }

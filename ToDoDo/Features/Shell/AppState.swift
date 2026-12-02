@@ -55,7 +55,11 @@ final class AppState {
             break
         }
         // 저장 전 ID는 임시값이라 저장 후 바뀐다. 먼저 저장해 영구 ID로 선택한다.
-        try? context.save()
+        do {
+            try context.save()
+        } catch {
+            assertionFailure("저장 실패: \(error)")  // 디버그 빌드에서만 멈춘다
+        }
         selectedItemID = item.persistentModelID
         return item
     }

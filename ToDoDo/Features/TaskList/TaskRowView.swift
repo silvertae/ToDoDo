@@ -4,10 +4,10 @@ import SwiftData
 /// 목록의 할 일 한 줄: 체크 원 · 중요도 막대 · 제목/그룹·태그 · 하위 진행률 · 마감 문구.
 struct TaskRowView: View {
     let item: TodoItem
+    /// 부모가 계산해 넘긴다 (줄이 selectedItemID를 직접 읽으면 클릭마다 모든 줄이 다시 그려진다)
+    let isSelected: Bool
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var isSelected: Bool { appState.selectedItemID == item.persistentModelID }
 
     var body: some View {
         HStack(spacing: Metrics.s12) {
@@ -100,7 +100,7 @@ struct TaskRowView: View {
     let container = PreviewData.makeContainer()
     let items = (try? container.mainContext.fetch(FetchDescriptor<TodoItem>())) ?? []
     VStack(spacing: 0) {
-        ForEach(items) { TaskRowView(item: $0) }
+        ForEach(items) { TaskRowView(item: $0, isSelected: false) }
     }
     .environment(PreviewData.sampleState(in: container))
     .modelContainer(container)

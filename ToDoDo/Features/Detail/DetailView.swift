@@ -84,7 +84,7 @@ private struct DetailContent: View {
                 Text(item.displayTitle)
                     .font(Typography.detailTitle)
                     .tracking(Typography.detailTitleTracking)
-                    .foregroundStyle(item.title.isEmpty ? Theme.subtle : Theme.ink)
+                    .foregroundStyle(item.hasTitle ? Theme.ink : Theme.subtle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { isEditingTitle = true }
