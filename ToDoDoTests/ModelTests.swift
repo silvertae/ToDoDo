@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import SwiftData
 @testable import ToDoDo
@@ -7,6 +8,31 @@ struct ModelTests {
     // 테스트마다 메모리에만 있는 컨테이너를 새로 만든다. 컨테이너가 먼저 해제되면 context가 죽으므로 테스트 안에서 변수로 붙잡아 둔다.
     private func makeContainer() throws -> ModelContainer {
         try AppSchema.makeContainer(inMemory: true)
+    }
+
+    @Test func 스키마_버전은_1_0_0() {
+        #expect(SchemaV1.versionIdentifier == Schema.Version(1, 0, 0))
+        #expect(AppMigrationPlan.schemas.count == 1)
+    }
+
+    @Test func 디스크_저장소를_다시_열어도_데이터가_남는다() throws {
+        // 임시 폴더에 디스크 저장소를 만들고, 테스트가 끝나면 지운다.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("test.store")
+
+        do {
+            let container = try AppSchema.makeContainer(url: url)
+            let group = TodoGroup()
+            group.name = "저장 확인"
+            container.mainContext.insert(group)
+            try container.mainContext.save()
+        }  // 컨테이너 해제
+
+        let reopened = try AppSchema.makeContainer(url: url)
+        let groups = try reopened.mainContext.fetch(FetchDescriptor<TodoGroup>())
+        #expect(groups.count == 1)
     }
 
     @Test func 빈_제목은_제목_없음으로_보인다() {
