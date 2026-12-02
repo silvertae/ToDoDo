@@ -78,18 +78,26 @@ struct SubtaskEditor: View {
                 .foregroundStyle(Theme.ink)
                 .focused($addFocused)
                 .onSubmit { addSubtask() }
+                // 쓰던 글이 있는데 화면이 사라지면(다른 할 일 선택 등) 잃지 않게 추가한다.
+                // 커서만 빠져나갔을 때는 글을 그대로 둔다.
+                .onDisappear {
+                    if !newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        addSubtask(refocus: false)
+                    }
+                }
         }
     }
 
-    private func addSubtask() {
+    private func addSubtask(refocus: Bool = true) {
         var added = false
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
             added = SubtaskEditing.add(title: newTitle, to: item, in: modelContext) != nil
         }
         guard added else { return }  // 공백뿐이면 아무것도 안 한다
-        newTitle = ""
+        // 한글 조합 중에 바로 비우면 음절이 남거나 사라질 수 있어 다음 차례에 비운다.
+        Task { @MainActor in newTitle = "" }
         save()
-        addFocused = true
+        if refocus { addFocused = true }
     }
 
     /// 끌어 온 하위 할 일을 target 자리로 옮긴다. 아래로 옮기면 target 뒤, 위로 옮기면 target 앞.

@@ -5,8 +5,13 @@ enum TagEditing {
     /// 앞뒤 공백과 앞쪽 `#`을 모두 걷어 낸 이름. 비면 nil.
     static func normalizedName(_ raw: String) -> String? {
         var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        while name.hasPrefix("#") { name.removeFirst() }
-        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // "# #배포"처럼 # 사이에 공백이 끼어도 되도록, 더 줄지 않을 때까지 되풀이한다.
+        var previous: String
+        repeat {
+            previous = name
+            while name.hasPrefix("#") { name.removeFirst() }
+            name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        } while name != previous
         return name.isEmpty ? nil : name
     }
 

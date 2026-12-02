@@ -31,6 +31,7 @@ private struct DetailContent: View {
     // @Bindable: 모델 속성에 $item.title 같은 바인딩(양방향 연결)을 만들 수 있게 한다.
     @Bindable var item: TodoItem
     @Environment(AppState.self) private var appState
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // @Query: 저장된 그룹을 order 순으로 읽어 온다 (그룹 고르기 메뉴용)
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
@@ -51,11 +52,26 @@ private struct DetailContent: View {
             .padding(.top, Metrics.s32)
             .padding(.bottom, Metrics.s24)
         }
+        // 중요도·고정·그룹·날짜가 바뀌면 바로 저장한다 (태그·하위 할 일과 같은 방식).
+        // .onChange(of:): 값이 바뀔 때마다 실행. 값 비교가 되는 타입이어야 한다.
+        .onChange(of: item.priority) { _, _ in save() }
+        .onChange(of: item.isPinned) { _, _ in save() }
+        .onChange(of: item.group) { _, _ in save() }
+        .onChange(of: item.whenDate) { _, _ in save() }
+        .onChange(of: item.deadline) { _, _ in save() }
         .onAppear {
             // 방금 만든(제목이 빈) 할 일만 바로 제목 입력 칸을 연다.
             // 기존 할 일은 글자로만 보여 줘서, 창이 열릴 때 제목이 자동으로
             // 포커스·전체 선택되는 일(macOS가 첫 입력 칸에 포커스를 줌)을 막는다.
             isEditingTitle = item.title.isEmpty
+        }
+    }
+
+    private func save() {
+        do {
+            try modelContext.save()
+        } catch {
+            assertionFailure("저장 실패: \(error)")
         }
     }
 

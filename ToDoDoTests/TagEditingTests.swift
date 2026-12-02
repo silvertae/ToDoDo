@@ -7,6 +7,7 @@ struct TagEditingTests {
     @Test func 이름을_정리한다() {
         #expect(TagEditing.normalizedName("  ##배포 ") == "배포")
         #expect(TagEditing.normalizedName(" # ") == nil)
+        #expect(TagEditing.normalizedName("# #배포") == "배포")  // # 사이 공백도 걷는다
     }
 
     @Test func 대소문자가_달라도_기존_태그를_재사용한다() throws {

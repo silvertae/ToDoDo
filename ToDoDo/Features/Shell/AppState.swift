@@ -67,7 +67,7 @@ final class AppState {
         context.insert(item)
         switch sidebar {
         case .smart(.today):
-            item.whenDate = today
+            item.whenDate = QuickDate.today.date(today: today, calendar: calendar)  // 시각 없이 날짜만
         case .smart(.pinned):
             item.isPinned = true
         case .group(let id):
@@ -81,7 +81,7 @@ final class AppState {
         case .smart(.logbook):
             // 완료 기록 화면에서는 새 할 일이 안 보이므로 오늘로 옮긴다.
             sidebar = .smart(.today)
-            item.whenDate = today
+            item.whenDate = QuickDate.today.date(today: today, calendar: calendar)
         case .unclassified:
             break
         }

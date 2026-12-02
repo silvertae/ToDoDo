@@ -9,6 +9,7 @@ struct TagEditor: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = ""
+    @FocusState private var fieldFocused: Bool  // 커서가 입력 칸에 있는지
 
     var body: some View {
         FlowLayout(spacing: Metrics.s4) {
@@ -21,17 +22,27 @@ struct TagEditor: View {
                 .foregroundStyle(Theme.ink)
                 .frame(width: 72)
                 .padding(.vertical, Metrics.s4)  // 칩과 같은 높이로 맞춘다
+                .focused($fieldFocused)
                 .onSubmit { commit() }
                 // 쉼표를 치는 순간(또는 쉼표가 든 글을 붙여 넣으면) 바로 확정한다
                 .onChange(of: draft) { _, newValue in
                     if newValue.contains(",") { commit() }
                 }
+                // 커서가 빠져나가면(다른 곳 클릭) 쓰던 글을 잃지 않게 확정한다
+                .onChange(of: fieldFocused) { _, focused in
+                    if !focused { commit() }
+                }
+                // 다른 할 일을 고르면 이 뷰가 사라진다. 그때도 남은 글을 확정한다.
+                .onDisappear { commit() }
         }
     }
 
     private func commit() {
         let input = draft
-        draft = ""
+        guard !input.isEmpty else { return }
+        // 한글 조합 중에 글자 칸을 바로 비우면 마지막 음절이 남거나 사라질 수 있다.
+        // 값은 먼저 읽어 두고, 비우는 일은 다음 차례로 미룬다.
+        Task { @MainActor in draft = "" }
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
             Self.addTags(from: input, to: item, in: modelContext)
         }

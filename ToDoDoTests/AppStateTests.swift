@@ -28,10 +28,12 @@ struct AppStateTests {
     @Test func 오늘에서_만든_할일은_When이_오늘() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext
-        let state = makeState()
+        let state = AppState(today: day(2026, 12, 2, hour: 9))  // 자정이 아닌 시각
+        state.calendar = testCalendar
         state.sidebar = .smart(.today)
         let item = state.makeNewItem(in: context, groups: [], tags: [])
         let when = try #require(item.whenDate)
+        #expect(when == testCalendar.startOfDay(for: state.today))  // 시각 없이 날짜만
         #expect(testCalendar.isDate(when, inSameDayAs: state.today))
         #expect(state.selectedItemID == item.persistentModelID)
         #expect(state.rules.isInToday(item))
@@ -83,9 +85,11 @@ struct AppStateTests {
 
     @Test func Logbook에서_만들면_오늘로_바뀐다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
-        let state = makeState()
+        let state = AppState(today: day(2026, 12, 2, hour: 9))  // 자정이 아닌 시각
+        state.calendar = testCalendar
         state.sidebar = .smart(.logbook)
         let item = state.makeNewItem(in: container.mainContext, groups: [], tags: [])
+        #expect(item.whenDate == testCalendar.startOfDay(for: state.today))
         #expect(state.sidebar == .smart(.today))
         #expect(state.rules.isInToday(item))
     }
