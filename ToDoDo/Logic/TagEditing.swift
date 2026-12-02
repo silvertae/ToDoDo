@@ -1,0 +1,42 @@
+import Foundation
+import SwiftData
+
+enum TagEditing {
+    /// 앞뒤 공백과 앞쪽 `#`을 모두 걷어 낸 이름. 비면 nil.
+    static func normalizedName(_ raw: String) -> String? {
+        var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while name.hasPrefix("#") { name.removeFirst() }
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+    }
+
+    /// 이름이 같은(대소문자 무시) 기존 태그를 재사용하고, 없으면 새로 만든다.
+    @discardableResult
+    static func addTag(named raw: String, to item: TodoItem, existing: [TodoTag], in context: ModelContext) -> TodoTag? {
+        guard let name = normalizedName(raw) else { return nil }
+        let tag: TodoTag
+        if let found = existing.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            tag = found
+        } else {
+            tag = TodoTag()
+            tag.name = name
+            context.insert(tag)
+        }
+        var tags = item.tags ?? []
+        if !tags.contains(where: { $0 === tag }) {
+            tags.append(tag)
+            item.tags = tags
+        }
+        return tag
+    }
+
+    /// 태그를 떼고, 더 이상 쓰는 할 일이 없으면 태그 자체를 지운다.
+    static func removeTag(_ tag: TodoTag, from item: TodoItem, in context: ModelContext) {
+        item.tags = (item.tags ?? []).filter { $0 !== tag }
+        // 역관계 배열이 아직 갱신 전일 수 있어, 이 할 일을 제외하고 센다.
+        let stillUsed = (tag.items ?? []).contains { $0 !== item }
+        if !stillUsed {
+            context.delete(tag)
+        }
+    }
+}

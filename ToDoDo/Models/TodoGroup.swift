@@ -21,3 +21,5 @@ final class TodoGroup {
         set { colorRaw = newValue.rawValue }
     }
 }
+
+extension TodoGroup: Orderable {}
