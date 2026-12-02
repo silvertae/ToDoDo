@@ -54,6 +54,8 @@ final class AppState {
         case .smart(.upcoming), .smart(.logbook), .unclassified:
             break
         }
+        // 저장 전 ID는 임시값이라 저장 후 바뀐다. 먼저 저장해 영구 ID로 선택한다.
+        try? context.save()
         selectedItemID = item.persistentModelID
         return item
     }

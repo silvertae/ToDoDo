@@ -61,7 +61,7 @@ struct TaskListView: View {
                     Text("새 할 일").font(Typography.taskTitle.weight(.medium))
                     Text("⌘N").font(Typography.mono).opacity(0.8)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onAccent)
                 .padding(.horizontal, Metrics.s12)
                 .padding(.vertical, Metrics.s8)
                 .background(Theme.accent, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))

@@ -33,6 +33,8 @@ private struct DetailContent: View {
     @Environment(AppState.self) private var appState
     // @FocusState: 어떤 입력창에 커서가 있는지 나타내는 값
     @FocusState private var titleFocused: Bool
+    /// 제목을 입력 칸(TextField)으로 보여 줄지. false면 글자(Text)로 보여 주고, 누르면 편집 시작.
+    @State private var isEditingTitle = false
 
     var body: some View {
         ScrollView {
@@ -47,8 +49,10 @@ private struct DetailContent: View {
             .padding(.bottom, Metrics.s24)
         }
         .onAppear {
-            // 방금 만든(제목이 빈) 할 일이면 바로 제목을 입력할 수 있게
-            if item.title.isEmpty { titleFocused = true }
+            // 방금 만든(제목이 빈) 할 일만 바로 제목 입력 칸을 연다.
+            // 기존 할 일은 글자로만 보여 줘서, 창이 열릴 때 제목이 자동으로
+            // 포커스·전체 선택되는 일(macOS가 첫 입력 칸에 포커스를 줌)을 막는다.
+            isEditingTitle = item.title.isEmpty
         }
     }
 
@@ -62,13 +66,29 @@ private struct DetailContent: View {
                     .font(Typography.caption)
                     .foregroundStyle(Theme.subtle)
             }
-            // axis: .vertical — 긴 제목은 여러 줄로 늘어난다
-            TextField("제목 없음", text: $item.title, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(Typography.detailTitle)
-                .tracking(Typography.detailTitleTracking)
-                .foregroundStyle(Theme.ink)
-                .focused($titleFocused)
+            if isEditingTitle {
+                // axis: .vertical — 긴 제목은 여러 줄로 늘어난다
+                TextField("제목 없음", text: $item.title, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(Typography.detailTitle)
+                    .tracking(Typography.detailTitleTracking)
+                    .foregroundStyle(Theme.ink)
+                    .focused($titleFocused)
+                    .onAppear { titleFocused = true }
+                    .onSubmit { titleFocused = false }
+                    // 포커스가 빠지면 다시 글자로 보여 준다
+                    .onChange(of: titleFocused) { _, focused in
+                        if !focused { isEditingTitle = false }
+                    }
+            } else {
+                Text(item.displayTitle)
+                    .font(Typography.detailTitle)
+                    .tracking(Typography.detailTitleTracking)
+                    .foregroundStyle(item.title.isEmpty ? Theme.subtle : Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { isEditingTitle = true }
+            }
         }
     }
 
@@ -116,7 +136,7 @@ private struct DetailContent: View {
             .fill(item.isPinned ? Theme.accent : Theme.off)
             .frame(width: 28, height: 16)
             .overlay(alignment: item.isPinned ? .trailing : .leading) {
-                Circle().fill(.white).frame(width: 12, height: 12).padding(2)
+                Circle().fill(Theme.onAccent).frame(width: 12, height: 12).padding(2)
             }
             .accessibilityLabel(item.isPinned ? "고정됨" : "고정 안 됨")
     }

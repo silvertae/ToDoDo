@@ -86,4 +86,13 @@ struct AppStateTests {
             #expect((item.tags ?? []).isEmpty)
         }
     }
+
+    @Test func 저장한_뒤에도_선택_ID가_새_할일과_같다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let state = makeState()
+        let item = state.makeNewItem(in: context, groups: [], tags: [])
+        try context.save()
+        #expect(state.selectedItemID == item.persistentModelID)
+    }
 }

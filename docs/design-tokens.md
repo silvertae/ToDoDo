@@ -21,6 +21,7 @@
 | off | #34343A | #D5D7DC | 꺼진 막대·토글 |
 | accent | #5E6AD2 | #5E6AD2 | 앱 강조색 (버튼, 선택 테두리, 토글) — 유일한 강조색 |
 | accentHover | #828FFF | #828FFF | 강조색 hover |
+| onAccent | #FFFFFF | #FFFFFF | 강조색 위 글자·토글 손잡이 |
 | focusRing | rgba(94,105,209,0.5) | 같음 | 선택된 줄 안쪽 2px 테두리 |
 
 ## 그룹 색 팔레트 (사용자 선택)
