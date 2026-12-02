@@ -73,11 +73,70 @@ struct AppStateTests {
         #expect(item.sortedTags.map(\.persistentModelID) == [tag.persistentModelID])
     }
 
-    @Test func 다가오는_일_Logbook_미분류에서_만든_할일은_기본값이_없다() throws {
+    @Test func 다가오는_일에서_만든_할일은_When이_내일() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let state = makeState()
+        state.sidebar = .smart(.upcoming)
+        let item = state.makeNewItem(in: container.mainContext, groups: [], tags: [])
+        #expect(state.rules.isUpcoming(item))
+    }
+
+    @Test func Logbook에서_만들면_오늘로_바뀐다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let state = makeState()
+        state.sidebar = .smart(.logbook)
+        let item = state.makeNewItem(in: container.mainContext, groups: [], tags: [])
+        #expect(state.sidebar == .smart(.today))
+        #expect(state.rules.isInToday(item))
+    }
+
+    @Test func 사라진_그룹_선택은_오늘로_돌아간다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let group = TodoGroup()
+        context.insert(group)
+        let state = makeState()
+        state.sidebar = .group(group.persistentModelID)
+        state.validateSidebar(groups: [group], tags: [])
+        #expect(state.sidebar == .group(group.persistentModelID))
+        state.validateSidebar(groups: [], tags: [])
+        #expect(state.sidebar == .smart(.today))
+    }
+
+    @Test func 사라진_태그_선택은_오늘로_돌아간다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let tag = TodoTag()
+        context.insert(tag)
+        let state = makeState()
+        state.sidebar = .tag(tag.persistentModelID)
+        state.validateSidebar(groups: [], tags: [])
+        #expect(state.sidebar == .smart(.today))
+        state.sidebar = .unclassified
+        state.validateSidebar(groups: [], tags: [])
+        #expect(state.sidebar == .unclassified)
+    }
+
+    @Test func 선택_중인_그룹을_지우면_오늘로_돌아간다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let group = GroupEditing.makeGroup(existing: [], in: context)
+        let item = TodoItem()
+        context.insert(item)
+        item.group = group
+        try context.save()
+        let state = makeState()
+        state.sidebar = .group(group.persistentModelID)
+        state.deleteGroup(group, in: context)
+        #expect(state.sidebar == .smart(.today))
+        #expect(item.group == nil)
+    }
+
+    @Test func 미분류에서_만든_할일은_기본값이_없다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext
         let state = makeState()
-        for selection in [SidebarSelection.smart(.upcoming), .smart(.logbook), .unclassified] {
+        for selection in [SidebarSelection.unclassified] {
             state.sidebar = selection
             let item = state.makeNewItem(in: context, groups: [], tags: [])
             #expect(item.whenDate == nil)
