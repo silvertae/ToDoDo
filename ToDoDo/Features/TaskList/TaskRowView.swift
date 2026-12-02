@@ -1,0 +1,109 @@
+import SwiftUI
+import SwiftData
+
+/// 목록의 할 일 한 줄: 체크 원 · 중요도 막대 · 제목/그룹·태그 · 하위 진행률 · 마감 문구.
+struct TaskRowView: View {
+    let item: TodoItem
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isSelected: Bool { appState.selectedItemID == item.persistentModelID }
+
+    var body: some View {
+        HStack(spacing: Metrics.s12) {
+            checkCircle
+            PriorityBars(priority: item.priority)
+            VStack(alignment: .leading, spacing: Metrics.s4) {
+                Text(item.displayTitle)
+                    .font(Typography.taskTitle)
+                    .foregroundStyle(item.isCompleted ? Theme.subtle : Theme.ink)
+                    .lineLimit(1)
+                metaLine
+            }
+            Spacer(minLength: Metrics.s8)
+            let progress = item.subtaskProgress
+            if progress.total > 0 {
+                Text("\(progress.done)/\(progress.total)")
+                    .font(Typography.mono)
+                    .foregroundStyle(Theme.subtle)
+            }
+            if let deadline = item.deadline {
+                let imminent = appState.dueText.isImminent(deadline)
+                Text(appState.dueText.rowDeadline(deadline))
+                    .font(Typography.caption.weight(imminent ? .semibold : .regular))
+                    .foregroundStyle(imminent ? Theme.ink : Theme.subtle)
+            }
+        }
+        .padding(.horizontal, Metrics.s16)
+        .padding(.vertical, Metrics.s12)
+        .background(isSelected ? Theme.raise : Color.clear)
+        .overlay {
+            // 선택된 줄: 안쪽 2px 테두리 (strokeBorder는 모양 안쪽으로 그린다)
+            if isSelected {
+                Rectangle().strokeBorder(Theme.focusRing, lineWidth: 2)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            appState.selectedItemID = item.persistentModelID
+        }
+    }
+
+    // 체크 원: 누르면 완료(완료된 할 일은 다시 미완료로)
+    private var checkCircle: some View {
+        Button {
+            withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                item.completedAt = item.isCompleted ? nil : Date()
+            }
+        } label: {
+            ZStack {
+                if item.isCompleted {
+                    Circle().fill(Theme.accent)
+                } else {
+                    Circle().strokeBorder(Theme.subtle, lineWidth: 1.5)
+                }
+            }
+            .frame(width: 14, height: 14)
+            .contentShape(Rectangle().inset(by: -Metrics.s4))  // 누를 수 있는 영역을 조금 넓힌다
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.isCompleted ? "완료 취소" : "완료")
+    }
+
+    // 둘째 줄: 그룹 색 점 · 그룹명 · #태그
+    @ViewBuilder
+    private var metaLine: some View {
+        let tagText = item.sortedTags.map { "#\($0.name)" }.joined(separator: " ")
+        if item.group != nil || !tagText.isEmpty {
+            HStack(spacing: Metrics.s8) {
+                if let group = item.group {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(group.color.color)
+                        .frame(width: 8, height: 8)
+                }
+                Text(metaText(groupName: item.group?.name, tagText: tagText))
+                    .lineLimit(1)
+            }
+            .font(Typography.caption)
+            .foregroundStyle(Theme.subtle)
+        }
+    }
+
+    private func metaText(groupName: String?, tagText: String) -> String {
+        [groupName, tagText.isEmpty ? nil : tagText]
+            .compactMap { $0 }  // nil은 빼고
+            .joined(separator: " · ")
+    }
+}
+
+#Preview {
+    let container = PreviewData.makeContainer()
+    let items = (try? container.mainContext.fetch(FetchDescriptor<TodoItem>())) ?? []
+    VStack(spacing: 0) {
+        ForEach(items) { TaskRowView(item: $0) }
+    }
+    .environment(PreviewData.sampleState(in: container))
+    .modelContainer(container)
+    .frame(width: 680)
+    .background(Theme.card)
+}

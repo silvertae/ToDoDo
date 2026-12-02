@@ -6,6 +6,8 @@ enum Typography {
     static let detailTitle = Font.system(size: 20, weight: .semibold)
     static let taskTitle = Font.system(size: 14, weight: .regular)
     static let sidebarItem = Font.system(size: 13, weight: .regular)
+    /// 사이드바 선택 항목 (13 / 500)
+    static let sidebarItemSelected = Font.system(size: 13, weight: .medium)
     static let caption = Font.system(size: 12, weight: .regular)
     static let mono = Font.system(size: 12, weight: .regular, design: .monospaced)
 

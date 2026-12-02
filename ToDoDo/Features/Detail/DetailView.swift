@@ -1,0 +1,182 @@
+import SwiftUI
+import SwiftData
+
+/// 오른쪽 상세 패널. 선택된 할 일이 없으면 빈 상태 문구를 보여 준다.
+struct DetailView: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.modelContext) private var modelContext
+
+    var body: some View {
+        Group {
+            // 식별자로 실제 모델을 찾는다 (지워졌으면 nil)
+            if let id = appState.selectedItemID,
+               let item = modelContext.model(for: id) as? TodoItem,
+               !item.isDeleted {
+                DetailContent(item: item)
+                    .id(id)  // 다른 할 일로 바뀌면 화면 상태(포커스 등)를 새로 시작
+            } else {
+                Text("할 일을 선택하세요")
+                    .font(Typography.sidebarItem)
+                    .foregroundStyle(Theme.subtle)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.panel)
+    }
+}
+
+/// 선택된 할 일의 내용. 제목·메모는 편집 가능, 나머지는 이 계획에서는 표시만.
+private struct DetailContent: View {
+    // @Bindable: 모델 속성에 $item.title 같은 바인딩(양방향 연결)을 만들 수 있게 한다.
+    @Bindable var item: TodoItem
+    @Environment(AppState.self) private var appState
+    // @FocusState: 어떤 입력창에 커서가 있는지 나타내는 값
+    @FocusState private var titleFocused: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Metrics.s24) {
+                titleBlock
+                fields
+                subtasks
+                notes
+            }
+            .padding(.horizontal, Metrics.s24)
+            .padding(.top, Metrics.s32)
+            .padding(.bottom, Metrics.s24)
+        }
+        .onAppear {
+            // 방금 만든(제목이 빈) 할 일이면 바로 제목을 입력할 수 있게
+            if item.title.isEmpty { titleFocused = true }
+        }
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: Metrics.s8) {
+            HStack(spacing: Metrics.s8) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(item.group?.color.color ?? Theme.off)
+                    .frame(width: 8, height: 8)
+                Text(item.group?.name ?? "미분류")
+                    .font(Typography.caption)
+                    .foregroundStyle(Theme.subtle)
+            }
+            // axis: .vertical — 긴 제목은 여러 줄로 늘어난다
+            TextField("제목 없음", text: $item.title, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(Typography.detailTitle)
+                .tracking(Typography.detailTitleTracking)
+                .foregroundStyle(Theme.ink)
+                .focused($titleFocused)
+        }
+    }
+
+    private var fields: some View {
+        VStack(spacing: 0) {
+            field("언제 할지") { valueText(item.whenDate.map(appState.dueText.detailWhen) ?? "없음") }
+            field("마감") {
+                valueText(item.deadline.map(appState.dueText.detailDeadline) ?? "없음")
+                    .fontWeight(item.deadline == nil ? .regular : .medium)
+            }
+            field("중요도") { valueText(item.priority.label) }
+            field("태그") {
+                let tags = item.sortedTags.map { "#\($0.name)" }.joined(separator: "  ")
+                valueText(tags.isEmpty ? "없음" : tags)
+            }
+            field("상단 고정") { pinIndicator }
+        }
+    }
+
+    // 라벨 + 값 한 줄 (아래 구분선)
+    private func field<Value: View>(_ label: String, @ViewBuilder value: () -> Value) -> some View {
+        HStack(spacing: 0) {
+            Text(label)
+                .font(Typography.caption)
+                .foregroundStyle(Theme.subtle)
+                .frame(width: 76, alignment: .leading)
+            value()
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, Metrics.s8)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.line).frame(height: 1)
+        }
+    }
+
+    private func valueText(_ text: String) -> Text {
+        Text(text)
+            .font(Typography.sidebarItem)
+            .foregroundStyle(Theme.ink)
+    }
+
+    // 고정 여부 표시용 토글 모양 (이 계획에서는 누를 수 없음)
+    private var pinIndicator: some View {
+        Capsule()
+            .fill(item.isPinned ? Theme.accent : Theme.off)
+            .frame(width: 28, height: 16)
+            .overlay(alignment: item.isPinned ? .trailing : .leading) {
+                Circle().fill(.white).frame(width: 12, height: 12).padding(2)
+            }
+            .accessibilityLabel(item.isPinned ? "고정됨" : "고정 안 됨")
+    }
+
+    @ViewBuilder
+    private var subtasks: some View {
+        let list = item.sortedSubtasks
+        if !list.isEmpty {
+            let progress = item.subtaskProgress
+            VStack(alignment: .leading, spacing: Metrics.s8) {
+                sectionLabel("하위 할 일 · \(progress.done)/\(progress.total)")
+                ForEach(list) { sub in
+                    HStack(spacing: Metrics.s8) {
+                        ZStack {
+                            if sub.isDone {
+                                Circle().fill(Theme.accent)
+                            } else {
+                                Circle().strokeBorder(Theme.subtle, lineWidth: 1.5)
+                            }
+                        }
+                        .frame(width: 13, height: 13)
+                        Text(sub.title)
+                            .font(Typography.sidebarItem)
+                            .foregroundStyle(Theme.muted)
+                            .strikethrough(sub.isDone)
+                    }
+                    .opacity(sub.isDone ? 0.6 : 1)
+                }
+            }
+        }
+    }
+
+    private var notes: some View {
+        VStack(alignment: .leading, spacing: Metrics.s8) {
+            sectionLabel("메모")
+            TextEditor(text: $item.notes)
+                .font(Typography.sidebarItem)
+                .foregroundStyle(Theme.muted)
+                .lineSpacing(Metrics.s4)
+                .scrollContentBackground(.hidden)
+                .scrollIndicators(.never)  // TextEditor 기본 바탕을 지우고 아래 상자 색을 쓴다
+                .frame(minHeight: 80)
+                .padding(Metrics.s8)
+                .background(Theme.raise, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
+                .overlay(RoundedRectangle(cornerRadius: Metrics.radiusControl).strokeBorder(Theme.line))
+        }
+    }
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(Typography.caption.weight(.medium))
+            .tracking(Typography.sectionLabelTracking)
+            .foregroundStyle(Theme.subtle)
+    }
+}
+
+#Preview {
+    let container = PreviewData.makeContainer()
+    DetailView()
+        .environment(PreviewData.sampleState(in: container))
+        .modelContainer(container)
+        .frame(width: Metrics.detailWidth, height: 800)
+}
