@@ -26,7 +26,7 @@ struct DetailView: View {
     }
 }
 
-/// 선택된 할 일의 내용. 제목·메모·날짜·중요도·고정·그룹은 편집 가능 (태그·하위 할 일은 다음 작업).
+/// 선택된 할 일의 내용. 제목·메모·날짜·중요도·태그·고정·그룹·하위 할 일 모두 편집 가능.
 private struct DetailContent: View {
     // @Bindable: 모델 속성에 $item.title 같은 바인딩(양방향 연결)을 만들 수 있게 한다.
     @Bindable var item: TodoItem
@@ -44,7 +44,7 @@ private struct DetailContent: View {
             VStack(alignment: .leading, spacing: Metrics.s24) {
                 titleBlock
                 fields
-                subtasks
+                SubtaskEditor(item: item)
                 notes
             }
             .padding(.horizontal, Metrics.s24)
@@ -106,21 +106,28 @@ private struct DetailContent: View {
                 .fontWeight(item.deadline == nil ? .regular : .medium)
             }
             field("중요도") { PriorityPicker(priority: $item.priority) }
-            field("태그") {
-                let tags = item.sortedTags.map { "#\($0.name)" }.joined(separator: "  ")
-                valueText(tags.isEmpty ? "없음" : tags)
+            // 칩이 여러 줄로 늘어날 수 있어 라벨을 위쪽에 맞춘다
+            field("태그", alignment: .top) {
+                TagEditor(item: item)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             field("상단 고정") { pinIndicator }
         }
     }
 
     // 라벨 + 값 한 줄 (아래 구분선)
-    private func field<Value: View>(_ label: String, @ViewBuilder value: () -> Value) -> some View {
-        HStack(spacing: 0) {
+    private func field<Value: View>(
+        _ label: String,
+        alignment: VerticalAlignment = .center,
+        @ViewBuilder value: () -> Value
+    ) -> some View {
+        HStack(alignment: alignment, spacing: 0) {
             Text(label)
                 .font(Typography.caption)
                 .foregroundStyle(Theme.subtle)
                 .frame(width: 76, alignment: .leading)
+                // 위쪽 맞춤일 때 칩 안 글자와 같은 높이가 되도록 칩 안쪽 여백만큼 내린다
+                .padding(.top, alignment == .top ? Metrics.s4 : 0)
             value()
             Spacer(minLength: 0)
         }
@@ -128,12 +135,6 @@ private struct DetailContent: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.line).frame(height: 1)
         }
-    }
-
-    private func valueText(_ text: String) -> Text {
-        Text(text)
-            .font(Typography.sidebarItem)
-            .foregroundStyle(Theme.ink)
     }
 
     // 상단 고정 토글. 누르면 isPinned가 바뀌고 손잡이가 움직인다.
@@ -156,37 +157,9 @@ private struct DetailContent: View {
         .accessibilityValue(item.isPinned ? "켜짐" : "꺼짐")
     }
 
-    @ViewBuilder
-    private var subtasks: some View {
-        let list = item.sortedSubtasks
-        if !list.isEmpty {
-            let progress = item.subtaskProgress
-            VStack(alignment: .leading, spacing: Metrics.s8) {
-                sectionLabel("하위 할 일 · \(progress.done)/\(progress.total)")
-                ForEach(list) { sub in
-                    HStack(spacing: Metrics.s8) {
-                        ZStack {
-                            if sub.isDone {
-                                Circle().fill(Theme.accent)
-                            } else {
-                                Circle().strokeBorder(Theme.subtle, lineWidth: 1.5)
-                            }
-                        }
-                        .frame(width: 13, height: 13)
-                        Text(sub.title)
-                            .font(Typography.sidebarItem)
-                            .foregroundStyle(Theme.muted)
-                            .strikethrough(sub.isDone)
-                    }
-                    .opacity(sub.isDone ? 0.6 : 1)
-                }
-            }
-        }
-    }
-
     private var notes: some View {
         VStack(alignment: .leading, spacing: Metrics.s8) {
-            sectionLabel("메모")
+            SectionLabel(text: "메모")
             TextEditor(text: $item.notes)
                 .font(Typography.sidebarItem)
                 .foregroundStyle(Theme.muted)
@@ -199,8 +172,13 @@ private struct DetailContent: View {
                 .overlay(RoundedRectangle(cornerRadius: Metrics.radiusControl).strokeBorder(Theme.line))
         }
     }
+}
 
-    private func sectionLabel(_ text: String) -> some View {
+/// 상세 패널 구역 라벨 ("하위 할 일", "메모")
+struct SectionLabel: View {
+    let text: String
+
+    var body: some View {
         Text(text)
             .font(Typography.caption.weight(.medium))
             .tracking(Typography.sectionLabelTracking)
@@ -208,10 +186,20 @@ private struct DetailContent: View {
     }
 }
 
-#Preview {
+#Preview("다크") {
     let container = PreviewData.makeContainer()
     DetailView()
         .environment(PreviewData.sampleState(in: container))
         .modelContainer(container)
         .frame(width: Metrics.detailWidth, height: 800)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("라이트") {
+    let container = PreviewData.makeContainer()
+    DetailView()
+        .environment(PreviewData.sampleState(in: container))
+        .modelContainer(container)
+        .frame(width: Metrics.detailWidth, height: 800)
+        .preferredColorScheme(.light)
 }
