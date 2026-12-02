@@ -26,11 +26,14 @@ struct DetailView: View {
     }
 }
 
-/// 선택된 할 일의 내용. 제목·메모는 편집 가능, 나머지는 이 계획에서는 표시만.
+/// 선택된 할 일의 내용. 제목·메모·날짜·중요도·고정·그룹은 편집 가능 (태그·하위 할 일은 다음 작업).
 private struct DetailContent: View {
     // @Bindable: 모델 속성에 $item.title 같은 바인딩(양방향 연결)을 만들 수 있게 한다.
     @Bindable var item: TodoItem
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // @Query: 저장된 그룹을 order 순으로 읽어 온다 (그룹 고르기 메뉴용)
+    @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
     // @FocusState: 어떤 입력창에 커서가 있는지 나타내는 값
     @FocusState private var titleFocused: Bool
     /// 제목을 입력 칸(TextField)으로 보여 줄지. false면 글자(Text)로 보여 주고, 누르면 편집 시작.
@@ -58,14 +61,7 @@ private struct DetailContent: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: Metrics.s8) {
-            HStack(spacing: Metrics.s8) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(item.group?.color.color ?? Theme.off)
-                    .frame(width: 8, height: 8)
-                Text(item.group?.name ?? "미분류")
-                    .font(Typography.caption)
-                    .foregroundStyle(Theme.subtle)
-            }
+            GroupPickerButton(group: $item.group, groups: groups)
             if isEditingTitle {
                 // axis: .vertical — 긴 제목은 여러 줄로 늘어난다
                 TextField("제목 없음", text: $item.title, axis: .vertical)
@@ -94,12 +90,22 @@ private struct DetailContent: View {
 
     private var fields: some View {
         VStack(spacing: 0) {
-            field("언제 할지") { valueText(item.whenDate.map(appState.dueText.detailWhen) ?? "없음") }
-            field("마감") {
-                valueText(item.deadline.map(appState.dueText.detailDeadline) ?? "없음")
-                    .fontWeight(item.deadline == nil ? .regular : .medium)
+            field("언제 할지") {
+                DateFieldButton(
+                    title: "언제 할지", date: $item.whenDate,
+                    today: appState.today, calendar: appState.calendar,
+                    display: appState.dueText.detailWhen
+                )
             }
-            field("중요도") { valueText(item.priority.label) }
+            field("마감") {
+                DateFieldButton(
+                    title: "마감", date: $item.deadline,
+                    today: appState.today, calendar: appState.calendar,
+                    display: appState.dueText.detailDeadline
+                )
+                .fontWeight(item.deadline == nil ? .regular : .medium)
+            }
+            field("중요도") { PriorityPicker(priority: $item.priority) }
             field("태그") {
                 let tags = item.sortedTags.map { "#\($0.name)" }.joined(separator: "  ")
                 valueText(tags.isEmpty ? "없음" : tags)
@@ -130,15 +136,24 @@ private struct DetailContent: View {
             .foregroundStyle(Theme.ink)
     }
 
-    // 고정 여부 표시용 토글 모양 (이 계획에서는 누를 수 없음)
+    // 상단 고정 토글. 누르면 isPinned가 바뀌고 손잡이가 움직인다.
     private var pinIndicator: some View {
-        Capsule()
-            .fill(item.isPinned ? Theme.accent : Theme.off)
-            .frame(width: 28, height: 16)
-            .overlay(alignment: item.isPinned ? .trailing : .leading) {
-                Circle().fill(Theme.onAccent).frame(width: 12, height: 12).padding(2)
+        Button {
+            withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                item.isPinned.toggle()
             }
-            .accessibilityLabel(item.isPinned ? "고정됨" : "고정 안 됨")
+        } label: {
+            Capsule()
+                .fill(item.isPinned ? Theme.accent : Theme.off)
+                .frame(width: 28, height: 16)
+                .overlay(alignment: item.isPinned ? .trailing : .leading) {
+                    Circle().fill(Theme.onAccent).frame(width: 12, height: 12).padding(2)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("상단 고정")
+        .accessibilityValue(item.isPinned ? "켜짐" : "꺼짐")
     }
 
     @ViewBuilder
