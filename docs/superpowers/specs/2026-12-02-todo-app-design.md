@@ -159,10 +159,31 @@ SwiftUI로 만든 네이티브 Mac 앱이고, 데이터는 SwiftData로 Mac 안�
 ### 구현 방침
 
 - **데이터 저장**: SwiftData, 로컬 저장만. 나중에 iCloud(CloudKit) 동기화를 붙일 때 모델을 다시 만들지 않도록, 처음부터 CloudKit 제약에 맞춰 모델을 정의한다 (모든 속성은 선택적이거나 기본값 보유, 고유 제약 없음, 관계는 선택적).
-- **Quick Entry**: 별도의 떠 있는 창(NSPanel)으로 만들고, 전역 단축키는 macOS 전역 단축키 API나 검증된 라이브러리로 등록한다 (구체적 선택은 빌더 재량).
+- **100% 로컬**: 서버·로그인·계정·분석/오류 리포트 전송이 없다. 네트워크 없이 모든 기능이 동작한다. 데이터는 각 Mac의 앱 저장소(`~/Library/Containers/<번들 ID>/`)에만 있고, Mac마다 따로 쓴다 (Mac 간 공유 없음). 백업은 Time Machine에 맡긴다.
+- **최소 지원 macOS**: 26.0. 그보다 새 API는 `if #available`로 감싼다.
+- **Quick Entry**: 별도의 떠 있는 창(NSPanel)으로 만든다. 전역 단축키는 [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts)(sindresorhus, Swift Package)로 등록한다. 설정 화면의 단축키 입력 칸도 이 라이브러리가 제공한다. 샌드박스에서 동작하고 손쉬운 사용 권한이 필요 없다. v1의 외부 의존성은 이것 하나다.
 - **알림**: 로컬 알림(UserNotifications)으로 마감 알림을 예약한다. 서버는 없다.
-- **배포**: Leo님 Mac에서만 쓰므로 Xcode로 빌드해 로컬 서명으로 실행한다. Apple Developer Program(연 $99)은 iCloud 동기화를 붙일 때 가입한다.
 - **성능 목표 (제안)**: 앱 실행 후 1초 안에 입력 가능, 할 일 1,000개에서도 목록 전환·검색이 체감상 즉시.
+
+### 앱 내부 구조
+
+- 화면(View)이 `@Query`로 SwiftData를 직접 읽는다. 지금 선택된 목록·할 일 같은 화면 상태는 작은 `@Observable` 객체 하나에 둔다. 화면마다 ViewModel을 두는 MVVM이나 TCA는 `@Query`와 잘 맞지 않고 학습 부담이 커서 쓰지 않는다.
+- 목록 조건(오늘·다가오는 일 등), 정렬(고정→마감→중요도→만든 순서), 검색 매칭, 알림 시각 계산 같은 규칙은 화면과 분리한 순수 함수로 두어 테스트한다.
+- 폴더: `Models/`(SwiftData 모델) · `Logic/`(규칙) · `Features/`(Sidebar, TaskList, Detail, QuickEntry, Search, Settings) · `Design/`(디자인 토큰, 모션).
+- `Models/`와 `Logic/`은 AppKit을 쓰지 않는다. 나중에 iPhone 앱이 그대로 가져다 쓰기 위해서다.
+
+### 테스트 범위
+
+- Swift Testing으로 `Logic/`의 규칙을 테스트한다: 정렬, 오늘·다가오는 일 필터(자정 경계, 지난 날짜), 검색 매칭, 알림 시각 계산.
+- 메모리 전용 `ModelContainer`로 저장 → 조회를 확인한다.
+- UI 자동 테스트는 v1에서 만들지 않는다 (템플릿의 UI 테스트 대상은 제거). 화면은 SwiftUI 프리뷰와 실제 사용으로 확인한다.
+- 성능은 할 일 1,000개 샘플 데이터를 넣어 직접 확인한다 (필요하면 Instruments).
+
+### 배포 (다른 Mac에 설치)
+
+- App Store에 올리지 않는다. Xcode에서 Archive → "Copy App"으로 .app을 만들고, `hdiutil`로 .dmg에 담아 옮긴다. 빌드부터 .dmg 생성까지 스크립트 하나로 묶는다.
+- Developer Program 미가입이라 Developer ID 서명·공증이 없으므로, 새 Mac에서 처음 열 때 시스템 설정 → 개인정보 보호 및 보안 → "그래도 열기"를 한 번 눌러야 한다.
+- 나중에 Apple Developer Program(연 $99)에 가입하게 되면, 그때부터 Developer ID 서명·공증으로 경고 없는 .dmg를 만든다 (가입 여부는 이후 단계 1 참고).
 
 ## 개발 환경
 
@@ -185,14 +206,27 @@ SwiftUI로 만든 네이티브 Mac 앱이고, 데이터는 SwiftData로 Mac 안�
 
 **제약**
 
-- Mac 전용, 사용자 한 명, 로컬 저장만. 로그인·서버 없음.
-- Apple Developer Program 미가입 상태로 시작한다. 따라서 v1에는 iCloud 기능을 쓰지 않는다.
+- Mac 전용(macOS 26.0 이상), 사용자 한 명, 로컬 저장만. 로그인·서버 없음.
+- Apple Developer Program 미가입 상태로 시작한다. 따라서 v1에는 iCloud 기능을 쓰지 않는다. 가입 여부는 동기화·iPhone 방식을 정할 때 함께 정한다.
 - Leo님은 JS/Node 개발자이고 Swift는 처음이다. 코드는 읽고 이해할 수 있게 단순하게 쓰고, 낯선 패턴에는 설명을 단다.
 
 **이후 단계**
 
-1. **iCloud 동기화**: Developer Program 가입 후 SwiftData에 CloudKit을 켜서 Mac끼리·iPhone과 동기화한다.
-2. **iPhone 앱**: 보기·검색·간단한 메모 입력에 집중한다. 밀어서 완료·삭제(Swipe deck), 당겨서 새로고침 같은 터치 모션을 검토한다.
+1. **동기화와 iPhone 지원 (방식 미정, v1을 써 본 뒤 결정)**: 연 $99(Developer Program)가 필요한지는 동기화 방식이 아니라 **네이티브 iPhone 앱 여부**로 정해진다. 무료 계정으로 설치한 iPhone 앱은 7일마다 만료되고(기기당 3개 제한, 푸시 불가) 매일 쓰기 어렵기 때문이다. 후보:
+
+   | 구성 | 연 비용 | 특징 |
+   | --- | --- | --- |
+   | 네이티브 iPhone 앱 + CloudKit | $99 | SwiftData에 CloudKit을 켜면 동기화 코드가 거의 없음. Apple 기기 전용 |
+   | 네이티브 iPhone 앱 + 자체 서버(Cloudflare Workers + D1 등) | $99 + 서버 $0 | 동기화(오프라인 변경, 충돌, 삭제 전파)를 직접 구현. 웹·다른 OS로 확장 가능 |
+   | Mac 앱 + 자체 서버(Cloudflare) + iPhone은 웹앱(PWA) | $0 | iPhone 화면을 JS로 만듦. 조작감은 네이티브보다 떨어지고 동기화는 직접 구현 |
+
+   어느 쪽이든 공통으로 주의할 점:
+   - 켜는 순간 각 Mac의 기존 데이터가 하나로 합쳐진다. 따로 쓰던 Mac이 여러 대면 합칠지 먼저 정한다.
+   - 회사 업무 데이터가 개인 iCloud나 개인 서버로 나간다. 회사 정책을 먼저 확인한다.
+   - CloudKit을 고르면: Capability(iCloud·원격 알림) 추가 → `ModelConfiguration`에 CloudKit 지정 → iPhone 대상 추가 후 `Models/`·`Logic/` 공유. 스키마를 운영에 배포한 뒤에는 필드 추가만 가능하다.
+   - 자체 서버를 고르면: 동기화에 필요한 필드(`id`, 수정 시각, 삭제 표시)는 SwiftData 자동 마이그레이션으로 그때 추가한다. v1에서 미리 넣지 않는다.
+   - 참고: Things 3는 로컬 DB + 자체 서버(Things Cloud) 구조다.
+2. **iPhone 화면**: 보기·검색·간단한 메모 입력에 집중한다. 네이티브라면 밀어서 완료·삭제(Swipe deck), 당겨서 새로고침 같은 터치 모션을 검토한다.
 3. **v1에서 빠진 기능 재검토**: 반복 할 일, 위젯, 메뉴바 등은 실제로 써 보고 필요할 때만 더한다.
 
 ## 결정 기록과 빌더 재량
@@ -212,14 +246,15 @@ SwiftUI로 만든 네이티브 Mac 앱이고, 데이터는 SwiftData로 Mac 안�
 | 자주 하는 조작의 모션 최소화 (HIG 근거) | Claude 제안 |
 | ⌃⌥Space Quick Entry(설정 변경 가능), 고정→마감→중요도 자동 정렬(할 일은 수동 정렬 없음), ⌘K는 검색만, 중요도 4단계 | Claude 제안 |
 | 본문에 (제안)으로 표시한 항목들 | Claude 제안 |
+| 100% 로컬, Mac마다 데이터 따로 사용, 최소 macOS 26.0 | Leo |
+| 동기화 방식(CloudKit / 자체 서버 / 웹앱)은 v1 사용 후 결정, v1에 동기화 대비 필드를 미리 넣지 않음 | Leo (2026-12-02) |
+| 전역 단축키는 KeyboardShortcuts, `@Query` + 규칙 분리 구조, 규칙·데이터 위주 테스트(UI 자동 테스트 없음), 무료 .dmg 배포 | Claude 제안, Leo 승인 (2026-12-02) |
 
 ### 빌더 재량으로 남긴 것
 
-- 앱 내부 구조(폴더, 뷰 분할, 상태 관리 방식)
-- 전역 단축키 구현 방식과 라이브러리 선택
+- 뷰 분할 세부와 파일 이름 (위 폴더 구조 안에서)
 - 스프링 세부 수치(0.2초 안팎 범위 안에서)
 - 다가오는 일·Logbook·검색 결과·설정 화면의 세부 배치 (E 시안 스타일 안에서)
-- 최소 지원 macOS 버전 (Leo님 Mac의 버전에 맞춤)
 
 ### 참고 자료
 
