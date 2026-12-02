@@ -50,6 +50,6 @@ final class TodoItem {
     }
 
     var sortedTags: [TodoTag] {
-        (tags ?? []).sorted { $0.name < $1.name }
+        (tags ?? []).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }

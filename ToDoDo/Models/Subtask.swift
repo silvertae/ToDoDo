@@ -11,3 +11,5 @@ final class Subtask {
 
     init() {}
 }
+
+extension Subtask: Orderable {}
