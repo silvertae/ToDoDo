@@ -82,15 +82,22 @@ struct DateChoiceContent: View {
             )
             .datePickerStyle(.graphical)
             .labelsHidden()
+            // 선택한 날 색: macOS 달력은 .tint를 무시할 수 있어, 앱 강조색(Assets의
+            // AccentColor를 라벤더로 지정함)과 .tint를 함께 쓴다.
             .tint(Theme.accent)
+            // 달력 계산을 앱이 쓰는 calendar와 같게 맞춘다 (저장 때 0시 맞추는 쪽과 일치)
+            .environment(\.calendar, calendar)
+            // 팝오버가 달력보다 넓어도 가운데에 둔다
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .padding(Metrics.s12)
         .frame(width: 260)
         .background(Theme.pop)
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
         .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
-        // 그림자는 팝오버에만 쓴다
-        .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
+        // 그림자는 팝오버에만 쓴다. 토큰 문서에 그림자 값이 없어 시안(E-Combined.html)의
+        // 팝오버 값(0 8 24, 검정 25%)을 그대로 옮겼다.
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
     }
 }
 
