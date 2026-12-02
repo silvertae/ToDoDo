@@ -13,7 +13,6 @@
   "files": [
     { "kind": "folder", "path": "ToDoDo", "target-membership": [ "ToDoDo" ] },
     { "kind": "folder", "path": "ToDoDoTests", "target-membership": [ "ToDoDoTests" ] },
-    { "kind": "folder", "path": "ToDoDoUITests", "target-membership": [ "ToDoDoUITests" ] },
     {
       "kind": "group",
       "name": "Products",
