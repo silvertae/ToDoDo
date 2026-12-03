@@ -137,7 +137,8 @@ struct GroupChoiceContent: View {
             .background(isCurrent ? Theme.sel : Color.clear,
                         in: RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem))
             .overlay {
-                if isCurrent {
+                // 키보드 위치 테두리가 같은 줄에 그려질 때는 회색 테두리를 빼 반투명 라벤더 밑에 회색이 비치지 않게 한다.
+                if isCurrent && index != highlighted {
                     RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem).strokeBorder(Theme.line)
                 }
             }

@@ -138,10 +138,10 @@ struct TaskRowView: View {
 
     // 선택 배경·테두리 모양. 카드 맨 위/아래 줄은 카드의 둥근 모서리를 따라가고, 가운데 줄은 각지다.
     // UnevenRoundedRectangle: 네 모서리의 둥글기를 따로 정할 수 있는 사각형.
-    // 반지름은 카드 테두리(1pt) 안쪽 모서리에 맞춘다 (TaskListView.cardInnerRadius).
+    // 줄은 카드 가장자리까지 닿으므로 반지름은 카드와 같다 (라벤더 테두리가 카드 바깥 모서리에 딱 맞는다).
     private var selectionShape: UnevenRoundedRectangle {
-        let top = roundsTop ? TaskListView.cardInnerRadius : 0
-        let bottom = roundsBottom ? TaskListView.cardInnerRadius : 0
+        let top = roundsTop ? Metrics.radiusCard : 0
+        let bottom = roundsBottom ? Metrics.radiusCard : 0
         return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
                                       bottomTrailingRadius: bottom, topTrailingRadius: top)
     }

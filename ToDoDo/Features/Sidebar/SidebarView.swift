@@ -118,6 +118,7 @@ struct SidebarView: View {
             group: group,
             count: count,
             isSelected: appState.sidebar == .group(id),
+            isDropTarget: dropTargetID == id,
             // "이 그룹이 편집 중인가"를 Bool 바인딩으로 바꿔 넘긴다.
             isEditing: Binding(
                 get: { editingGroupID == id },

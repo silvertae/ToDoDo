@@ -141,14 +141,15 @@ struct TaskListView: View {
 
     // MARK: - 카드
 
-    /// 카드 테두리(1pt) 안쪽의 모서리 반지름. 줄들은 이 안쪽 모양으로 잘린다.
-    static let cardInnerRadius = Metrics.radiusCard - 1
-
     private func card(_ sections: [TaskListSection], order: [PersistentIdentifier]) -> some View {
         let visible = sections.filter { !$0.items.isEmpty }
         // 카드 맨 위에 그려지는 줄 (첫 구역에 제목이 있으면 제목이 맨 위라 없음)과 맨 아래 줄
         let topID = visible.first?.title == nil ? visible.first?.items.first?.persistentModelID : nil
         let bottomID = visible.last?.items.last?.persistentModelID
+        // 선택 줄 바로 위·아래 구분선은 숨긴다 (라벤더 테두리에 회색 선이 붙어 겹선이 되지 않게).
+        // 구분선은 "줄 뒤"에 그리므로 선택 줄 자신과 바로 위 줄의 구분선이 대상이다.
+        let selectedID = appState.selectedItemID
+        let aboveSelectedID = Self.rowAbove(selectedID, in: visible)
         // LazyVStack: 화면에 보이는 줄만 만든다 (할 일이 많아도 빠르게)
         return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(visible) { section in
@@ -174,17 +175,37 @@ struct TaskListView: View {
                         .transition(.opacity)
                     // 줄 사이 구분선. 맨 아래 줄 뒤에는 카드 테두리가 있으니 그리지 않는다.
                     if id != bottomID {
-                        Rectangle().fill(Theme.line).frame(height: 1)
+                        // 숨길 때도 1pt 자리는 남겨 선택이 움직일 때 줄 높이가 흔들리지 않게 한다.
+                        let hidesLine = id == selectedID || id == aboveSelectedID
+                        Rectangle().fill(hidesLine ? Color.clear : Theme.line).frame(height: 1)
                     }
                 }
             }
         }
-        // clipShape: 카드 모서리 밖으로 나가는 줄 배경을 잘라 낸다.
-        // 줄들은 테두리 두께(1pt)만큼 안쪽에 두어 선택 테두리가 카드 테두리에 덮이지 않게 한다 (시안의 CSS border와 같은 배치).
-        .clipShape(RoundedRectangle(cornerRadius: Self.cardInnerRadius))
-        .padding(1)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Metrics.radiusCard))
-        .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
+        // 줄들은 카드 가장자리까지 닿는다. clipShape: 카드 모서리 밖으로 나가는 줄 배경을 잘라 낸다.
+        .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
+        // 카드 바탕과 회색 테두리는 줄들 "아래"(background)에 깐다.
+        // 선택 줄의 불투명한 raise 바탕이 그 구간의 회색 테두리를 덮고, 그 위에 라벤더 테두리가 그려진다
+        // → 라벤더가 카드 바깥 가장자리에 딱 맞고 회색 선과 겹치지 않는다.
+        .background {
+            // background { } 안의 뷰들은 ZStack처럼 차례로 겹쳐 그려진다.
+            RoundedRectangle(cornerRadius: Metrics.radiusCard).fill(Theme.card)
+            RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line)
+        }
+    }
+
+    /// 화면에서 이 줄 바로 위에 붙은 할 일 줄. 사이에 구역 제목이 있거나 맨 위 줄이면 nil.
+    private static func rowAbove(_ id: PersistentIdentifier?, in sections: [TaskListSection]) -> PersistentIdentifier? {
+        guard let id else { return nil }
+        var previous: PersistentIdentifier?
+        for section in sections {
+            if section.title != nil { previous = nil }  // 제목 줄이 끼어 있으면 바로 위 줄이 아니다
+            for item in section.items {
+                if item.persistentModelID == id { return previous }
+                previous = item.persistentModelID
+            }
+        }
+        return nil
     }
 
     // 줄 오른쪽 클릭 메뉴. 단축키는 달지 않는다(메뉴 명령·글자 칸과 겹치지 않게).
@@ -375,4 +396,43 @@ private func groupPreviewState(group name: String, selecting title: String, edit
         .modelContainer(container)
         .frame(width: 684, height: 400)
         .preferredColorScheme(.light)
+}
+
+// 마지막 줄 선택 (아래쪽 둥근 모서리가 카드 가장자리와 겹치는지 확인)
+#Preview("마지막 줄 선택 · 라이트") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "주간 유지보수 보고서 작성", in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 400)
+        .preferredColorScheme(.light)
+}
+
+// 가운데 줄 선택 (좌우는 카드 테두리 위에, 위아래 구분선은 숨김)
+#Preview("가운데 줄 선택 · 라이트") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "로그인 세션 만료 오류 원인 확인", in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 400)
+        .preferredColorScheme(.light)
+}
+
+#Preview("가운데 줄 선택 · 다크") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "로그인 세션 만료 오류 원인 확인", in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 400)
+        .preferredColorScheme(.dark)
+}
+
+// 섹션 제목 바로 아래 첫 줄 선택 (오늘 목록: 고정됨 제목 아래 첫 줄)
+#Preview("섹션 제목 아래 첫 줄 · 다크") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(PreviewData.sampleState(in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 600)
+        .preferredColorScheme(.dark)
 }

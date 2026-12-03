@@ -7,6 +7,8 @@ struct GroupRow: View {
     @Bindable var group: TodoGroup
     let count: Int
     let isSelected: Bool
+    /// 끌어다 놓을 자리로 표시 중인지. 그때는 라벤더 테두리가 위에 그려지므로 회색 테두리를 뺀다.
+    var isDropTarget = false
     /// 이름 편집 중인지. 사이드바가 "어느 그룹을 편집 중인지" 하나만 기억한다.
     @Binding var isEditing: Bool
     let onSelect: () -> Void
@@ -55,7 +57,7 @@ struct GroupRow: View {
         .background(isSelected ? Theme.sel : Color.clear,
                     in: RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem))
         .overlay {
-            if isSelected {
+            if isSelected && !isDropTarget {
                 RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem).strokeBorder(Theme.line)
             }
         }
