@@ -48,6 +48,33 @@ struct TitleEditingTests {
         #expect(!context.hasChanges)
     }
 
+    @Test func AppState로_공백만_넣으면_원래_제목_유지() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let state = AppState(today: day(2026, 12, 3))
+        let item = TodoItem()
+        item.title = "원래"
+        context.insert(item)
+        try context.save()
+        state.renameItem(item, to: "  \n ", in: context)
+        state.renameItem(item, to: "", in: context)
+        #expect(item.title == "원래")
+        #expect(!context.hasChanges)
+    }
+
+    @Test func AppState로_여러_줄_입력의_앞뒤_줄바꿈도_잘린다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let state = AppState(today: day(2026, 12, 3))
+        let item = TodoItem()
+        item.title = "원래"
+        context.insert(item)
+        try context.save()
+        state.renameItem(item, to: "\n  상세에서 고침\t\n", in: context)
+        #expect(item.title == "상세에서 고침")
+        #expect(!context.hasChanges)
+    }
+
     @Test func 편집_중_표시는_한_줄만() {
         let state = AppState(today: day(2026, 12, 3))
         #expect(!state.isEditingListTitle)
