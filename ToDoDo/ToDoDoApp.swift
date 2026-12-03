@@ -33,6 +33,9 @@ struct ToDoDoApp: App {
         .windowStyle(.hiddenTitleBar)
         // .commands: 메뉴 막대에 명령(단축키 포함)을 추가한다.
         .commands { ShellCommands() }
+
+        // Settings: ⌘, 로 열리는 설정 창. 메뉴의 "설정…" 항목은 시스템이 만들어 준다.
+        Settings { SettingsView() }
     }
 }
 

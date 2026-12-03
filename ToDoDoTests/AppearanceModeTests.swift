@@ -19,4 +19,8 @@ struct AppearanceModeTests {
         #expect(AppearanceMode.light.toggled(current: .light) == .dark)
         #expect(AppearanceMode.dark.toggled(current: .dark) == .light)
     }
+
+    @Test func 외관_이름() {
+        #expect(AppearanceMode.allCases.map(\.title) == ["시스템 설정 따르기", "라이트", "다크"])
+    }
 }
