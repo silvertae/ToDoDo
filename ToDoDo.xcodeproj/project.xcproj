@@ -10,9 +10,19 @@
       "Base",
     ],
   },
+  "packages": [
+    {
+      "kind": "remote",
+      "repository": "https://github.com/sindresorhus/KeyboardShortcuts",
+      "version": {
+        "up-to-next-major-version": "3.1.0",
+      },
+    },
+  ],
   "files": [
     { "kind": "folder", "path": "ToDoDo", "target-membership": [ "ToDoDo" ] },
     { "kind": "folder", "path": "ToDoDoTests", "target-membership": [ "ToDoDoTests" ] },
+    { "kind": "group", "name": "Frameworks" },
     {
       "kind": "group",
       "name": "Products",
@@ -32,6 +42,13 @@
         "compile-sources",
         "frameworks",
         "resources",
+      ],
+      "package-product-members": [
+        {
+          "package": "KeyboardShortcuts",
+          "product-name": "KeyboardShortcuts",
+          "build-phase": { "build-phase": "frameworks" },
+        },
       ],
       "build-settings": {
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
