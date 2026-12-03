@@ -13,8 +13,8 @@ struct SearchPalette: View {
 
     @State private var query: String
     @State private var highlighted = 0
-    /// 입력이 바뀔 때만 다시 계산해 담아 둔다 (키로 하이라이트만 옮길 때는 계산하지 않는다).
-    @State private var results = Results()
+    /// 입력과 @Query 데이터로부터 매번 계산한다 (할 일은 SearchMatcher가 50개로 제한).
+    private var results: Results { compute(query) }
     @FocusState private var fieldFocused: Bool
 
     /// 프리뷰에서 입력이 든 모습을 보려고 처음 입력값을 받을 수 있게 한다.
@@ -53,7 +53,6 @@ struct SearchPalette: View {
                 .padding(.top, Metrics.s32)
         }
         .onAppear {
-            results = compute(query)
             fieldFocused = true
             // 창이 나타나는 순간엔 포커스가 무시될 수 있어 다음 차례에 한 번 더 준다.
             Task { @MainActor in fieldFocused = true }
@@ -69,6 +68,10 @@ struct SearchPalette: View {
             resultList
         }
         .background(Theme.pop)
+        // 결과 수가 줄면 하이라이트가 범위를 벗어나지 않게 맞춘다.
+        .onChange(of: results.entries.count) { _, count in
+            highlighted = min(highlighted, max(count - 1, 0))
+        }
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
         .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
         .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
@@ -84,8 +87,7 @@ struct SearchPalette: View {
                 .font(Typography.taskTitle)
                 .foregroundStyle(Theme.ink)
                 .focused($fieldFocused)
-                .onChange(of: query) { _, newValue in
-                    results = compute(newValue)
+                .onChange(of: query) { _, _ in
                     highlighted = 0
                 }
                 // ↩: 한글 조합 중인 마지막 글자까지 읽도록, 지금 입력값으로 다시 계산해서 연다.
@@ -110,6 +112,7 @@ struct SearchPalette: View {
     }
 
     private var resultList: some View {
+        let results = results  // body 한 번에 한 번만 계산
         let entries = results.entries
         return ScrollViewReader { proxy in
             ScrollView {
@@ -225,7 +228,7 @@ struct SearchPalette: View {
         case .unclassified:
             dot(Theme.off)
         case .tag:
-            EmptyView()
+            Color.clear.frame(width: 14, height: 14)
         }
     }
 
@@ -284,7 +287,7 @@ struct SearchPalette: View {
 private struct SearchPalettePreview: View {
     let query: String
     let scheme: ColorScheme
-    private let container = PreviewData.makeContainer()
+    @State private var container = PreviewData.makeContainer()  // 다시 만들어지지 않게 @State로 고정
 
     var body: some View {
         SearchPalette(initialQuery: query)
