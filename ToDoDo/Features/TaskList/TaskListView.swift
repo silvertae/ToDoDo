@@ -3,6 +3,8 @@ import SwiftData
 
 /// 가운데 목록: 날짜·제목·새 할 일 버튼 → 카드 안의 할 일들 → 단축키 안내 줄.
 struct TaskListView: View {
+    var onAddItem: (() -> Void)? = nil
+    var isVisible = true
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -79,8 +81,9 @@ struct TaskListView: View {
         .background(Theme.bg)
         // 다른 화면(사이드바·상세 등)이 목록 포커스를 요청하면 가져온다.
         .onChange(of: appState.listFocusRequest) {
-            isListFocused = true
+            isListFocused = isVisible
         }
+        .onChange(of: isVisible) { if !isVisible { isListFocused = false } }
         // 목록(사이드바)이 바뀌면 새 목록에 보이지 않는 선택을 푼다 (⌘1~4·사이드바 클릭·그룹 만들기/지우기 모두).
         // onChange 안의 order는 새 목록으로 다시 그린 이번 body의 값이다.
         // 제목 편집 상태는 여기서 건드리지 않는다: 편집하던 줄이 사라지면 그 줄의 onDisappear가 제목을 저장하고 편집을 끝낸다.
@@ -111,7 +114,7 @@ struct TaskListView: View {
                     .lineLimit(1)
             }
             Spacer()
-            Button(action: addItem) {
+            Button(action: onAddItem ?? addItem) {
                 HStack(spacing: Metrics.s4) {
                     Text("새 할 일").font(Typography.taskTitle.weight(.medium))
                     Text("⌘N").font(Typography.mono).opacity(0.8)

@@ -28,6 +28,7 @@ extension FocusedValues {
 struct RootView: View {
     // @State: 이 뷰가 소유하는 상태. AppState 객체를 한 번만 만들고 유지한다.
     @State private var appState: AppState
+    @State private var paneLayout: PaneLayout
     // @AppStorage: UserDefaults에 저장되는 값 (앱을 껐다 켜도 유지)
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
     @Environment(\.colorScheme) private var colorScheme
@@ -36,27 +37,18 @@ struct RootView: View {
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
     @Query private var tags: [TodoTag]
 
-    init(appState: AppState = AppState()) {
+    init(appState: AppState = AppState(), paneLayout: PaneLayout = PaneLayout()) {
         // @State의 초기값을 바깥에서 받을 때는 _이름 = State(initialValue:) 형태로 넣는다.
         _appState = State(initialValue: appState)
+        _paneLayout = State(initialValue: paneLayout)
     }
 
     var body: some View {
-        NavigationSplitView {
-            SidebarView()
-                .toolbar(removing: .sidebarToggle)  // 사이드바 접기 버튼을 숨긴다 (사이드바 쪽에 붙여야 적용됨)
-                .navigationSplitViewColumnWidth(Metrics.sidebarWidth)
-        } content: {
-            TaskListView()
-                .navigationSplitViewColumnWidth(min: 420, ideal: 684)
-        } detail: {
-            DetailView()
-                .navigationSplitViewColumnWidth(Metrics.detailWidth)
-        }
+        MainPaneSplit(layout: $paneLayout, addItem: addItem)
         // 검색 창: 메인 화면 위에 띄운다. 바깥은 투명한 클릭 영역(어둡게 덮지 않는다).
         .overlay(alignment: .top) {
             if appState.isSearchPresented {
-                SearchPalette()
+                SearchPalette(onOpenResult: { paneLayout.show(.list) })
                     // 등장·사라짐: 살짝 작아지며 옅어짐. 동작 줄이기면 투명도만.
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             }
@@ -101,15 +93,10 @@ struct RootView: View {
 
     private var actions: ShellActions {
         ShellActions(
-            newItem: {
-                // 검색 창이 열려 있으면 먼저 닫고 새 할 일을 만든다.
-                appState.isSearchPresented = false
-                withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-                    _ = appState.makeNewItem(in: modelContext, groups: groups, tags: tags)
-                }
-            },
+            newItem: addItem,
             showList: { list in
                 appState.isSearchPresented = false
+                paneLayout.show(.list)
                 appState.sidebar = .smart(list)
                 appState.requestListFocus()
             },
@@ -128,6 +115,7 @@ struct RootView: View {
             },
             editDeadline: {
                 guard selectedItem() != nil else { return }
+                paneLayout.show(.detail)
                 appState.detailPopover = .deadline
             },
             isPinned: selectedItem()?.isPinned ?? false,
@@ -139,10 +127,20 @@ struct RootView: View {
             },
             moveToGroup: {
                 guard selectedItem() != nil else { return }
+                paneLayout.show(.detail)
                 appState.detailPopover = .group
             },
             openSearch: { appState.isSearchPresented = true }
         )
+    }
+
+    private func addItem() {
+        appState.isSearchPresented = false
+        paneLayout.show(.list)
+        paneLayout.show(.detail)
+        withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+            _ = appState.makeNewItem(in: modelContext, groups: groups, tags: tags)
+        }
     }
 }
 
@@ -160,4 +158,14 @@ struct RootView: View {
         .modelContainer(container)
         .preferredColorScheme(.light)
         .frame(width: 1280, height: 800)
+}
+
+#Preview("목록만 보기") {
+    let container = PreviewData.makeContainer()
+    var layout = PaneLayout()
+    layout.toggle(.sidebar)
+    layout.toggle(.detail)
+    return RootView(appState: PreviewData.sampleState(in: container), paneLayout: layout)
+        .modelContainer(container)
+        .frame(width: 684, height: 640)
 }

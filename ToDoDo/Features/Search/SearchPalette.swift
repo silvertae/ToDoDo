@@ -4,6 +4,7 @@ import SwiftData
 /// ⌘K 검색 창. 메인 화면 위쪽 가운데에 뜨는 팝오버 모양의 카드.
 /// 바깥은 투명한 클릭 영역이라 누르면 닫힌다 (화면을 어둡게 덮지 않는다).
 struct SearchPalette: View {
+    let onOpenResult: () -> Void
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // @Query: SwiftData에서 목록을 읽어 온다. 데이터가 바뀌면 자동으로 다시 그려진다.
@@ -18,8 +19,9 @@ struct SearchPalette: View {
     @FocusState private var fieldFocused: Bool
 
     /// 프리뷰에서 입력이 든 모습을 보려고 처음 입력값을 받을 수 있게 한다.
-    init(initialQuery: String = "") {
+    init(initialQuery: String = "", onOpenResult: @escaping () -> Void = {}) {
         _query = State(initialValue: initialQuery)
+        self.onOpenResult = onOpenResult
     }
 
     /// 한 줄이 가리키는 것: 이동할 곳 또는 할 일
@@ -49,7 +51,8 @@ struct SearchPalette: View {
                 .onTapGesture { close() }
 
             card
-                .frame(width: 560)
+                .frame(maxWidth: 560)
+                .padding(.horizontal, Metrics.s12)
                 .padding(.top, Metrics.s32)
         }
         .onAppear {
@@ -271,6 +274,7 @@ struct SearchPalette: View {
 
     private func open(destination: SidebarSelection, itemID: PersistentIdentifier?) {
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+            onOpenResult()
             appState.openSearchResult(destination, itemID: itemID)
         }
     }
