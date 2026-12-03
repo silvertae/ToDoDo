@@ -90,10 +90,10 @@ struct RootView: View {
         }
     }
 
-    /// 선택된 할 일. 지워졌으면 nil.
+    /// 선택된 할 일. 지워졌거나 지금 목록에 보이지 않으면 nil (메뉴가 늦게 꺼져도 보이지 않는 할 일을 고치지 않게).
     /// model(for:)는 지워진 객체도 돌려줄 수 있어 fetch로 찾는다 (#Predicate: 조건을 코드로 쓰는 매크로).
     private func selectedItem() -> TodoItem? {
-        guard let id = appState.selectedItemID else { return nil }
+        guard let id = appState.selectedItemID, appState.isSelectionVisible else { return nil }
         var descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == id })
         descriptor.fetchLimit = 1
         return (try? modelContext.fetch(descriptor))?.first
@@ -117,7 +117,8 @@ struct RootView: View {
             // 메뉴 활성 여부는 선택 ID만 본다. 실제 동작은 아래에서 fetch로 다시 확인한다.
             // 검색 창이 열려 있는 동안엔 뒤쪽 목록을 건드리지 않도록 비활성.
             // 목록에서 제목을 고치는 중에도 비활성 (⌘T·⌘D·⌘P·⌘⇧M이 글자 칸 대신 할 일을 바꾸지 않게).
-            hasSelection: appState.selectedItemID != nil && !appState.isSearchPresented
+            // 선택한 할 일이 지금 목록에 보일 때만 켠다 (다른 목록으로 빠진 할 일을 단축키가 고치지 않게).
+            hasSelection: appState.isSelectionVisible && !appState.isSearchPresented
                 && !appState.isEditingListTitle,
             sendToToday: {
                 guard let item = selectedItem() else { return }

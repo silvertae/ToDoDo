@@ -44,4 +44,31 @@ struct KeyboardNavigationTests {
         #expect(KeyboardNavigation.next(after: nil, in: []) == nil)
         #expect(KeyboardNavigation.previous(before: nil, in: []) == nil)
     }
+
+    // MARK: - 목록을 바꾼 뒤의 선택
+
+    @Test func 목록에_있으면_유지() throws {
+        let (c, o) = try ids(); _ = c
+        #expect(KeyboardNavigation.selectionAfterListChange(o[1], in: o) == o[1])
+    }
+
+    @Test func 없으면_해제() throws {
+        let (c, o) = try ids(); _ = c
+        #expect(KeyboardNavigation.selectionAfterListChange(o[2], in: [o[0], o[1]]) == nil)
+        #expect(KeyboardNavigation.selectionAfterListChange(o[0], in: []) == nil)
+    }
+
+    @Test func 선택이_없으면_nil() throws {
+        let (c, o) = try ids(); _ = c
+        #expect(KeyboardNavigation.selectionAfterListChange(nil, in: o) == nil)
+    }
+
+    // MARK: - 선택이 지금 목록에 보이는가 (할 일 메뉴 단축키를 켤지)
+
+    @Test func 보이면_true_없거나_선택없으면_false() throws {
+        let (c, o) = try ids(); _ = c
+        #expect(KeyboardNavigation.isVisible(o[1], in: o))
+        #expect(!KeyboardNavigation.isVisible(o[2], in: [o[0], o[1]]))
+        #expect(!KeyboardNavigation.isVisible(nil, in: o))
+    }
 }

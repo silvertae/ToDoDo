@@ -24,4 +24,16 @@ enum KeyboardNavigation {
         if index > 0 { return order[index - 1] }
         return nil
     }
+
+    /// 목록(사이드바)을 바꾼 뒤의 선택. order는 새 목록에 보이는 줄 순서다.
+    /// 새 목록에 보이면 그대로, 아니면 nil (보이지 않는 할 일을 단축키가 고치지 않게)
+    static func selectionAfterListChange(_ current: PersistentIdentifier?, in order: [PersistentIdentifier]) -> PersistentIdentifier? {
+        isVisible(current, in: order) ? current : nil
+    }
+
+    /// 선택이 지금 목록에 보이는가. 할 일 메뉴 단축키(⌘T·⌘D·⌘P·⌘⇧M)는 이때만 켠다.
+    static func isVisible(_ current: PersistentIdentifier?, in order: [PersistentIdentifier]) -> Bool {
+        guard let current else { return false }
+        return order.contains(current)
+    }
 }
