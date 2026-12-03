@@ -311,4 +311,33 @@ struct AppStateTests {
         state.delete(items[1], order: order, groups: [], in: context)
         #expect(state.undoToastSerial == start + 2)
     }
+
+    @Test func 검색_결과를_열면_목록을_옮기고_선택하고_닫는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let id = items[0].persistentModelID
+        let state = makeState()
+        state.isSearchPresented = true
+        let before = state.listFocusRequest
+        state.openSearchResult(.smart(.logbook), itemID: id)
+        #expect(state.sidebar == .smart(.logbook))
+        #expect(state.selectedItemID == id)
+        #expect(state.isSearchPresented == false)
+        #expect(state.listFocusRequest != before)
+    }
+
+    @Test func 목적지만_열면_선택을_비운다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let group = TodoGroup()
+        context.insert(group)
+        try context.save()
+        let state = makeState()
+        state.selectedItemID = items[0].persistentModelID
+        state.openSearchResult(.group(group.persistentModelID), itemID: nil)
+        #expect(state.selectedItemID == nil)
+        #expect(state.sidebar == .group(group.persistentModelID))
+    }
 }

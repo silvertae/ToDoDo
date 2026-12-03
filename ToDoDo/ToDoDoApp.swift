@@ -38,6 +38,13 @@ struct ShellCommands: Commands {
         }
         // 보기 메뉴의 사이드바 항목 앞에 넣는다.
         CommandGroup(before: .sidebar) {
+            Button("찾기") { actions?.openSearch() }
+                .keyboardShortcut("k")
+                .disabled(actions == nil)
+            Button("찾기") { actions?.openSearch() }
+                .keyboardShortcut("f")
+                .disabled(actions == nil)
+            Divider()
             // zip: 목록과 단축키 숫자를 짝지어 돌린다 (오늘=1 … Logbook=4)
             ForEach(Array(zip(SmartList.allCases, ["1", "2", "3", "4"])), id: \.0) { list, key in
                 Button(list.title) { actions?.showList(list) }
