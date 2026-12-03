@@ -48,15 +48,26 @@ enum TagEditing {
     /// 쉼표로 나눈 이름마다 태그를 붙인다. 빈 조각은 건너뛴다.
     /// 기존 태그 목록은 저장소에서 바로 읽고, 이번에 만든 태그도 목록에 더해서
     /// 같은 새 이름이 두 번 나와도 태그가 둘 생기지 않게 한다.
-    static func addTags(from input: String, to item: TodoItem, in context: ModelContext) {
-        var existing = (try? context.fetch(FetchDescriptor<TodoTag>())) ?? []
+    /// 기존 태그 조회가 실패하면 오류를 던진다 — 빈 목록으로 보고 진행하면 같은 이름 태그가 하나 더 생기므로.
+    /// 이번에 새로 만든 태그만 돌려준다(Quick Entry가 저장 실패 때 되돌리는 데 쓴다).
+    /// fetchTags: 조회 동작. 테스트에서 실패를 흉내 내려고 바꿔 끼운다(기본값은 실제 조회).
+    @discardableResult
+    static func addTags(
+        from input: String, to item: TodoItem, in context: ModelContext,
+        fetchTags: (ModelContext) throws -> [TodoTag] = { try $0.fetch(FetchDescriptor<TodoTag>()) }
+    ) throws -> [TodoTag] {
+        // try: 실패하면 여기서 바로 오류를 호출한 쪽으로 던지고 끝난다
+        var existing = try fetchTags(context)
+        var created: [TodoTag] = []
         for part in input.split(separator: ",") {
             guard let tag = TagEditing.addTag(named: String(part), to: item, existing: existing, in: context)
             else { continue }
             // ===: 같은 객체인지 비교 (값이 아니라 참조 비교)
             if !existing.contains(where: { $0 === tag }) {
                 existing.append(tag)
+                created.append(tag)
             }
         }
+        return created
     }
 }

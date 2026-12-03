@@ -79,6 +79,11 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             appState.refreshToday()
         }
+        // 어디서든 저장이 실패하면(Persistence.saveDidFail) 목록 아래에 "저장하지 못했습니다"를 띄운다.
+        // receive(on:): 게시한 동작이 끝난 뒤 메인 스레드 차례에 받아, 그 동작이 알림을 지우는 것보다 늦게 띄운다.
+        .onReceive(NotificationCenter.default.publisher(for: Persistence.saveDidFail).receive(on: RunLoop.main)) { _ in
+            appState.showSaveFailure()
+        }
         // 앱이 꺼지기 직전에 한 번 저장한다 (제목·메모·완료 편집이 자동 저장만 믿지 않도록).
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             try? modelContext.save()

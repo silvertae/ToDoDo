@@ -84,9 +84,35 @@ struct TagEditingTests {
         let deploy = TodoTag()
         deploy.name = "DEPLOY"
         context.insert(deploy)
-        TagEditing.addTags(from: "deploy, 배포, 배포, ", to: item, in: context)
+        try TagEditing.addTags(from: "deploy, 배포, 배포, ", to: item, in: context)
         try context.save()
         #expect(Set((item.tags ?? []).map(\.name)) == ["DEPLOY", "배포"])
         #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 2)
+    }
+
+    @Test func 조회가_실패하면_태그를_만들지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = TodoItem()
+        context.insert(item)
+        #expect(throws: TestSaveError.self) {
+            try TagEditing.addTags(from: "배포, UI", to: item, in: context,
+                                   fetchTags: { _ in throw TestSaveError() })
+        }
+        #expect((item.tags ?? []).isEmpty)
+        #expect(try context.fetch(FetchDescriptor<TodoTag>()).isEmpty)
+    }
+
+    @Test func 새로_만든_태그만_돌려준다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let deploy = TodoTag()
+        deploy.name = "배포"
+        context.insert(deploy)
+        try context.save()
+        let item = TodoItem()
+        context.insert(item)
+        let created = try TagEditing.addTags(from: "배포, UI", to: item, in: context)
+        #expect(created.map(\.name) == ["UI"])
     }
 }

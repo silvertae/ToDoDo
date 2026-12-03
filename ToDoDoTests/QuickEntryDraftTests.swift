@@ -10,7 +10,7 @@ struct QuickEntryDraftTests {
         var draft = QuickEntryDraft()
         draft.title = "  "
         #expect(draft.canSave == false)
-        #expect(draft.save(groups: [], calendar: testCalendar, in: context) == nil)
+        #expect(try draft.save(groups: [], calendar: testCalendar, in: context) == nil)
         #expect(try context.fetch(FetchDescriptor<TodoItem>()).isEmpty)
     }
 
@@ -29,7 +29,7 @@ struct QuickEntryDraftTests {
         draft.priority = .high
         draft.groupID = g.persistentModelID
         draft.tagText = "배포"
-        let item = try #require(draft.save(groups: [g], calendar: testCalendar, in: context))
+        let item = try #require(try draft.save(groups: [g], calendar: testCalendar, in: context))
         #expect(item.title == "패치 배포")
         #expect(item.notes == "서버 A")
         #expect(item.whenDate == day(2026, 12, 3, hour: 0))
@@ -53,7 +53,7 @@ struct QuickEntryDraftTests {
         var draft = QuickEntryDraft()
         draft.title = "할 일"
         draft.groupID = id
-        let item = try #require(draft.save(groups: [], calendar: testCalendar, in: context))
+        let item = try #require(try draft.save(groups: [], calendar: testCalendar, in: context))
         #expect(item.group == nil)
     }
 
@@ -62,10 +62,40 @@ struct QuickEntryDraftTests {
         let context = container.mainContext
         var draft = QuickEntryDraft()
         draft.title = "할 일"
-        let item = try #require(draft.save(groups: [], calendar: testCalendar, in: context))
+        let item = try #require(try draft.save(groups: [], calendar: testCalendar, in: context))
         #expect(item.whenDate == nil)
         #expect(item.deadline == nil)
         #expect(item.group == nil)
         #expect(item.priority == .none)
+    }
+
+    @Test func 실패하면_던진다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        var draft = QuickEntryDraft()
+        draft.title = "A"
+        #expect(throws: TestSaveError.self) {
+            try draft.save(groups: [], calendar: testCalendar, in: context, commit: failingCommit)
+        }
+    }
+
+    @Test func 실패하면_삽입을_되돌린다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let deploy = TodoTag()
+        deploy.name = "배포"
+        context.insert(deploy)
+        try context.save()
+        var draft = QuickEntryDraft()
+        draft.title = "A"
+        draft.tagText = "배포, 새태그"
+        _ = try? draft.save(groups: [], calendar: testCalendar, in: context, commit: failingCommit)
+        #expect(try context.fetch(FetchDescriptor<TodoItem>()).isEmpty)
+        #expect(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name) == ["배포"])
+        // 다시 ↩: 할 일이 두 개 생기지 않는다
+        let item = try #require(try draft.save(groups: [], calendar: testCalendar, in: context))
+        #expect(try context.fetch(FetchDescriptor<TodoItem>()).count == 1)
+        #expect(Set((item.tags ?? []).map(\.name)) == ["배포", "새태그"])
+        #expect(Set(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name)) == ["배포", "새태그"])
     }
 }

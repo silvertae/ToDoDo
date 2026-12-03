@@ -31,7 +31,7 @@ struct ItemDeletionTests {
         try context.save()
         let tagNamesBefore = item.sortedTags.map(\.name)
 
-        let snapshot = ItemDeletion.delete(item, in: context)
+        let snapshot = try #require(ItemDeletion.delete(item, in: context))
         #expect(try context.fetch(FetchDescriptor<TodoItem>()).isEmpty)
         #expect(try context.fetch(FetchDescriptor<Subtask>()).isEmpty)
 
@@ -62,7 +62,7 @@ struct ItemDeletionTests {
         context.insert(item)
         item.group = group
         try context.save()
-        let snapshot = ItemDeletion.delete(item, in: context)
+        let snapshot = try #require(ItemDeletion.delete(item, in: context))
         GroupEditing.delete(group, in: context)
         try context.save()
         let restored = ItemDeletion.restore(snapshot, groups: [], in: context)
@@ -77,7 +77,7 @@ struct ItemDeletionTests {
         TagEditing.addTag(named: "배포", to: item, existing: [], in: context)
         try context.save()
         #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 1)
-        let snapshot = ItemDeletion.delete(item, in: context)
+        let snapshot = try #require(ItemDeletion.delete(item, in: context))
         #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 0)
         let restored = ItemDeletion.restore(snapshot, groups: [], in: context)
         let tags = try context.fetch(FetchDescriptor<TodoTag>())
@@ -96,12 +96,63 @@ struct ItemDeletionTests {
         let tag = try #require(TagEditing.addTag(named: "배포", to: item, existing: [], in: context))
         TagEditing.addTag(named: "배포", to: other, existing: [tag], in: context)
         try context.save()
-        let snapshot = ItemDeletion.delete(item, in: context)
+        let snapshot = try #require(ItemDeletion.delete(item, in: context))
         #expect(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name) == ["배포"])
         #expect(other.sortedTags.map(\.name) == ["배포"])
         // 되살려도 남아 있던 태그를 다시 쓰고, 새로 만들지 않는다.
         let restored = ItemDeletion.restore(snapshot, groups: [], in: context)
         #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 1)
         #expect(restored.tags?.first === tag)
+    }
+
+    @Test func 저장이_실패하면_nil() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = TodoItem()
+        context.insert(item)
+        try context.save()
+        #expect(ItemDeletion.delete(item, in: context, commit: failingCommit) == nil)
+    }
+
+    /// A·B가 "배포"를 같이 쓰고 A만 "UI"를 쓰는 준비
+    private func makeSharedTags(in context: ModelContext) throws -> (a: TodoItem, b: TodoItem) {
+        let a = TodoItem()
+        let b = TodoItem()
+        context.insert(a)
+        context.insert(b)
+        try TagEditing.addTags(from: "배포, UI", to: a, in: context)
+        try TagEditing.addTags(from: "배포", to: b, in: context)
+        try context.save()
+        return (a, b)
+    }
+
+    @Test func 조회가_실패하면_태그_정리를_건너뛴다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let (a, b) = try makeSharedTags(in: context)
+        ItemDeletion.delete(a, in: context, fetchItems: { _ in throw TestSaveError() })
+        #expect(try context.fetch(FetchDescriptor<TodoItem>()).count == 1)
+        #expect(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name).sorted() == ["UI", "배포"])
+        #expect(b.sortedTags.map(\.name) == ["배포"])
+    }
+
+    @Test func 조회가_성공하면_혼자_쓰던_태그만_지운다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let (a, b) = try makeSharedTags(in: context)
+        ItemDeletion.delete(a, in: context)
+        #expect(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name) == ["배포"])
+        #expect(b.sortedTags.map(\.name) == ["배포"])
+    }
+
+    @Test func 되살릴_때_태그_조회가_실패하면_태그를_만들지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let (a, _) = try makeSharedTags(in: context)
+        let snapshot = try #require(ItemDeletion.delete(a, in: context))
+        #expect(snapshot.tagNames.contains("배포"))
+        ItemDeletion.restore(snapshot, groups: [], in: context, fetchTags: { _ in throw TestSaveError() })
+        let deployTags = try context.fetch(FetchDescriptor<TodoTag>()).filter { $0.name == "배포" }
+        #expect(deployTags.count == 1)
     }
 }

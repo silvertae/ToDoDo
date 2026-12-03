@@ -21,6 +21,8 @@ final class AppState {
     var today: Date
     /// 테스트에서는 서울 시간대 달력을 넣는다.
     var calendar: Calendar = .current
+    /// 저장 동작. 테스트가 실패하는 동작으로 바꿔 끼운다.
+    var commit: Persistence.Commit = Persistence.commit
 
     init(today: Date = Date()) {
         self.today = today
@@ -38,6 +40,8 @@ final class AppState {
     enum UndoToast: Equatable {
         case completed(itemID: PersistentIdentifier, stamp: Date)
         case deleted(ItemSnapshot)
+        /// "저장하지 못했습니다" (되돌리기 버튼 없음)
+        case saveFailed
     }
 
     /// 상세 패널에서 열려 있는 팝오버. (작업 4가 열고 닫는다.)
@@ -93,11 +97,7 @@ final class AppState {
             sidebar = .smart(.today)
         }
         GroupEditing.delete(group, in: context)
-        do {
-            try context.save()
-        } catch {
-            assertionFailure("저장 실패: \(error)")
-        }
+        save(context)
     }
 
     /// 지금 사이드바 선택에 맞는 기본값으로 새 할 일을 만들고 선택한다.
@@ -127,11 +127,8 @@ final class AppState {
             break
         }
         // 저장 전 ID는 임시값이라 저장 후 바뀐다. 먼저 저장해 영구 ID로 선택한다.
-        do {
-            try context.save()
-        } catch {
-            assertionFailure("저장 실패: \(error)")  // 디버그 빌드에서만 멈춘다
-        }
+        // (실패하면 토스트가 뜨고, 할 일은 임시 ID로 선택된 채 다음 저장을 기다린다)
+        save(context)
         selectedItemID = item.persistentModelID
         titleEditRequestID = item.persistentModelID
         return item
@@ -147,7 +144,8 @@ final class AppState {
             selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
         }
         let stamp = ItemActions.toggleComplete(item, now: Date())
-        save(context)
+        // 저장이 실패하면 "완료함 · 되돌리기"는 띄우지 않는다(실패 토스트는 RootView가 띄운다).
+        guard save(context) else { return }
         if let stamp {
             undoToast = .completed(itemID: id, stamp: stamp)
             undoToastSerial &+= 1
@@ -164,7 +162,8 @@ final class AppState {
         if selectedItemID == id {
             selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
         }
-        let snapshot = ItemDeletion.delete(item, in: context)
+        // 저장이 실패하면 nil → "삭제함 · 되돌리기"는 띄우지 않는다.
+        guard let snapshot = ItemDeletion.delete(item, in: context, commit: commit) else { return }
         undoToast = .deleted(snapshot)
         undoToastSerial &+= 1
     }
@@ -181,9 +180,10 @@ final class AppState {
                 if item.completedAt == nil { selectedItemID = itemID }
             }
         case .deleted(let snapshot):
-            let item = ItemDeletion.restore(snapshot, groups: groups, in: context)  // 안에서 저장까지 한다
+            let item = ItemDeletion.restore(snapshot, groups: groups, in: context, commit: commit)  // 안에서 저장까지 한다
             selectedItemID = item.persistentModelID
-        case nil:
+        case .saveFailed, nil:
+            // 저장 실패 알림에는 되돌릴 것이 없다
             break
         }
         undoToast = nil
@@ -206,6 +206,13 @@ final class AppState {
         }
     }
 
+    /// "저장하지 못했습니다" 알림을 띄운다. 같은 알림이 연달아 떠도 번호를 늘려 타이머를 새로 시작한다.
+    /// RootView가 Persistence.saveDidFail을 받아 부른다(여기서 직접 부르지 않아 두 번 뜨지 않는다).
+    func showSaveFailure() {
+        undoToast = .saveFailed
+        undoToastSerial &+= 1
+    }
+
     /// ID로 할 일을 찾는다. model(for:)는 지워진 객체를 돌려줄 수 있어 fetch로 찾는다.
     private func findItem(_ id: PersistentIdentifier, in context: ModelContext) -> TodoItem? {
         var descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == id })
@@ -213,11 +220,9 @@ final class AppState {
         return (try? context.fetch(descriptor))?.first
     }
 
-    private func save(_ context: ModelContext) {
-        do {
-            try context.save()
-        } catch {
-            assertionFailure("저장 실패: \(error)")  // 디버그 빌드에서만 멈춘다
-        }
+    /// 저장하고 성공 여부를 돌려준다. 실패하면 Persistence가 saveDidFail을 게시한다.
+    @discardableResult
+    private func save(_ context: ModelContext) -> Bool {
+        Persistence.save(context, commit: commit)
     }
 }

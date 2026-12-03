@@ -23,13 +23,26 @@ struct QuickEntryView: View {
     @State private var isGroupPickerPresented = false
     /// ↩를 빠르게 두 번 눌러도 한 번만 저장하도록 막는 깃발
     @State private var isSaving = false
+    /// 저장이 실패했는지. 실패하면 창을 닫지 않고 안내 줄을 바꾼다.
+    @State private var saveFailed: Bool
     /// 등장 모션용 깃발. onAppear에서 켠다.
-    @State private var appeared = false
+    @State private var appeared: Bool
     @FocusState private var titleFocused: Bool
 
     // 창을 연 순간의 오늘·달력 (뷰가 열 때마다 새로 만들어지므로 그 순간 값이 된다)
     @State private var today = Date()
     private let calendar = Calendar.current
+
+    /// initialSaveFailed: 프리뷰 전용. 저장 실패 안내 줄을 바로 보여 줄 때만 true로 준다.
+    init(onClose: @escaping () -> Void, session: QuickEntrySession = QuickEntrySession(),
+         initialSaveFailed: Bool = false) {
+        self.onClose = onClose
+        self.session = session
+        // _saveFailed: @State 자체(포장)에 첫 값을 넣는 방법
+        _saveFailed = State(initialValue: initialSaveFailed)
+        // 프리뷰는 정지 화면이라 등장 모션(투명 → 보임)이 돌지 않는다. 이때는 처음부터 보이게 한다.
+        _appeared = State(initialValue: initialSaveFailed)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.s12) {
@@ -119,10 +132,18 @@ struct QuickEntryView: View {
         }
     }
 
+    @ViewBuilder
     private var hint: some View {
-        Text("↩ 저장 · esc 닫기")
-            .font(Typography.mono)
-            .foregroundStyle(Theme.subtle)
+        if saveFailed {
+            // 빨간색은 그룹 색 전용이라 쓰지 않는다. 기본 글자색으로 눈에 띄게 한다.
+            Text("저장하지 못했습니다 · ↩ 다시 시도 · esc 닫기")
+                .font(Typography.caption)
+                .foregroundStyle(Theme.ink)
+        } else {
+            Text("↩ 저장 · esc 닫기")
+                .font(Typography.mono)
+                .foregroundStyle(Theme.subtle)
+        }
     }
 
     /// 작은 회색 라벨 + 값
@@ -160,8 +181,15 @@ struct QuickEntryView: View {
         Task { @MainActor in
             // 제목이 비어 저장하지 않았으면 다시 ↩를 받을 수 있게 깃발을 내린다.
             guard draft.canSave else { isSaving = false; return }
-            draft.save(groups: groups, calendar: calendar, in: modelContext)
-            onClose()
+            // do/catch: try가 던진 오류를 catch에서 받는다 (JS의 try/catch와 같다)
+            do {
+                try draft.save(groups: groups, calendar: calendar, in: modelContext)
+                onClose()
+            } catch {
+                // 저장 실패: 창과 입력값은 그대로 두고, 다시 ↩를 받을 수 있게 한다.
+                saveFailed = true
+                isSaving = false
+            }
         }
     }
 }
@@ -175,6 +203,20 @@ struct QuickEntryView: View {
 
 #Preview("Quick Entry 라이트") {
     QuickEntryView(onClose: {})
+        .modelContainer(PreviewData.makeContainer())
+        .background(Theme.panel)
+        .preferredColorScheme(.light)
+}
+
+#Preview("저장 실패 · 다크") {
+    QuickEntryView(onClose: {}, initialSaveFailed: true)
+        .modelContainer(PreviewData.makeContainer())
+        .background(Theme.panel)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("저장 실패 · 라이트") {
+    QuickEntryView(onClose: {}, initialSaveFailed: true)
         .modelContainer(PreviewData.makeContainer())
         .background(Theme.panel)
         .preferredColorScheme(.light)

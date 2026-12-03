@@ -46,7 +46,8 @@ struct TagEditor: View {
         // 값은 먼저 읽어 두고, 비우는 일은 다음 차례로 미룬다.
         Task { @MainActor in draft = "" }
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-            TagEditing.addTags(from: input, to: item, in: modelContext)
+            // try?: 기존 태그 조회가 실패하면 아무 태그도 붙이지 않는다(중복 태그 방지)
+            _ = try? TagEditing.addTags(from: input, to: item, in: modelContext)
         }
         save()
     }
@@ -58,12 +59,9 @@ struct TagEditor: View {
         save()
     }
 
+    /// 실패하면 Persistence가 알림을 보내 메인 창에 "저장하지 못했습니다" 토스트가 뜬다.
     private func save() {
-        do {
-            try modelContext.save()
-        } catch {
-            assertionFailure("저장 실패: \(error)")
-        }
+        Persistence.save(modelContext)
     }
 }
 
