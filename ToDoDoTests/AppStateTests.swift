@@ -340,4 +340,46 @@ struct AppStateTests {
         #expect(state.selectedItemID == nil)
         #expect(state.sidebar == .group(group.persistentModelID))
     }
+
+    // MARK: - 목록을 바꾼 직후에도 선택이 남아야 하는 경우 (목록이 보이지 않는 선택을 풀 때 함께 풀리면 안 됨)
+
+    /// 지금 사이드바 목록에 화면상 보이는 줄 ID들 (TaskListView와 같은 계산)
+    private func visibleOrder(_ state: AppState, in context: ModelContext) throws -> [PersistentIdentifier] {
+        let sections = TaskListSections.make(
+            selection: state.sidebar,
+            items: try context.fetch(FetchDescriptor<TodoItem>()),
+            groups: try context.fetch(FetchDescriptor<TodoGroup>()),
+            tags: try context.fetch(FetchDescriptor<TodoTag>()),
+            rules: state.rules, dueText: state.dueText)
+        return TaskListSections.visibleOrder(sections)
+    }
+
+    @Test func Logbook에서_새로_만들면_오늘_목록에_보인다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let state = makeState()
+        state.sidebar = .smart(.logbook)
+        state.makeNewItem(in: context, groups: [], tags: [])
+        let order = try visibleOrder(state, in: context)
+        let selected = try #require(state.selectedItemID)
+        #expect(order.contains(selected))
+        #expect(KeyboardNavigation.selectionAfterListChange(selected, in: order) == selected)
+    }
+
+    @Test func 검색_결과의_할_일은_목적지_목록에_보인다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)  // a: 그룹, b: 완료, c: 미분류
+        let group = TodoGroup()
+        context.insert(group)
+        items[0].group = group
+        items[1].completedAt = day(2026, 12, 1, hour: 10)
+        try context.save()
+        let state = makeState()
+        for item in items {
+            state.openSearchResult(SearchMatcher.destination(for: item), itemID: item.persistentModelID)
+            let order = try visibleOrder(state, in: context)
+            #expect(order.contains(item.persistentModelID), "\(item.title)")
+        }
+    }
 }
