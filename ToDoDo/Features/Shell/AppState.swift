@@ -133,6 +133,9 @@ final class AppState {
         if let stamp {
             undoToast = .completed(itemID: id, stamp: stamp)
             undoToastSerial &+= 1
+        } else {
+            // 완료를 취소했으면 이전 완료 알림은 더 이상 맞지 않으므로 닫는다.
+            undoToast = nil
         }
     }
 
@@ -156,6 +159,8 @@ final class AppState {
             if let item = findItem(itemID, in: context) {
                 ItemActions.undoComplete(item, stamp: stamp)
                 save(context)
+                // 실제로 되돌려졌을 때만 그 할 일을 다시 선택한다 (삭제 되돌리기와 같게).
+                if item.completedAt == nil { selectedItemID = itemID }
             }
         case .deleted(let snapshot):
             let item = ItemDeletion.restore(snapshot, groups: groups, in: context)  // 안에서 저장까지 한다

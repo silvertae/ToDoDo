@@ -61,7 +61,7 @@ struct ShellCommands: Commands {
             Button("마감 정하기") { actions?.editDeadline() }
                 .keyboardShortcut("d")
                 .disabled(!hasSelection)
-            Button("고정") { actions?.togglePin() }
+            Button(actions?.isPinned == true ? "고정 해제" : "고정") { actions?.togglePin() }
                 .keyboardShortcut("p")
                 .disabled(!hasSelection)
             Button("그룹 이동") { actions?.moveToGroup() }
