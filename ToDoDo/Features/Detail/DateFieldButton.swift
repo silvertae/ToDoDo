@@ -71,6 +71,8 @@ struct DateFieldButton: View {
                     onDone()
                 }
             )
+            // 팝오버 바탕(화살표 포함) 전체를 달력 카드 색으로 칠한다. 팝오버 자체가 카드가 되어 이중 카드가 생기지 않는다.
+            .presentationBackground { CalendarStyle.cardFill }
         }
     }
 }
@@ -95,18 +97,14 @@ struct DateChoiceContent: View {
                     Button(quick.label) {
                         onPick(quick.date(today: today, calendar: calendar))
                     }
-                    .buttonStyle(QuickChipStyle(textColor: Theme.ink))
+                    .buttonStyle(QuickChipStyle(textColor: CalendarStyle.number))
                 }
                 Spacer(minLength: 0)
                 if currentDate != nil {
                     Button("지우기", action: onClear)
-                        .buttonStyle(QuickChipStyle(textColor: Theme.subtle))
+                        .buttonStyle(QuickChipStyle(textColor: CalendarStyle.weekday))
                 }
             }
-            // 빠른 선택 줄과 달력을 나누는 얇은 선
-            Rectangle()
-                .fill(Theme.line)
-                .frame(height: 1)
             // 직접 그린 월 달력. 칸을 누르거나 Return을 누르면 onPick이 불린다(같은 날을 다시 골라도).
             MonthCalendarView(
                 selected: currentDate, today: today, calendar: calendar,
@@ -114,21 +112,18 @@ struct DateChoiceContent: View {
                 onPick: onPick
             )
         }
-        .padding(Metrics.s12)
+        .padding(.horizontal, Metrics.s16)
+        .padding(.top, Metrics.s16)
+        .padding(.bottom, Metrics.s8)
         // .onExitCommand: macOS에서 Esc를 눌렀을 때 불린다.
         .onExitCommand(perform: onCancel)
         .frame(width: 260)
-        .background(Theme.pop)
-        .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
-        .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
-        // 그림자는 팝오버에만 쓴다. 토큰 문서에 그림자 값이 없어 시안(E-Combined.html)의
-        // 팝오버 값(0 8 24, 검정 25%)을 그대로 옮겼다.
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
+        // 카드 바탕은 팝오버(presentationBackground)가 칠하고, 여기서는 아래 가장자리 번짐만 얹는다.
+        .background { CalendarGlow() }
     }
 }
 
-/// 빠른 선택 버튼 모양: 바탕 sel + 강한 테두리 line2, 모서리 8.
-/// 다크에서는 sel이 팝오버 바탕과 같은 색이라 테두리가 경계를 만든다.
+/// 빠른 선택 버튼 모양: 테두리 없는 둥근 알약, 반투명 흰 바탕. 누르는 동안 더 밝게.
 /// ButtonStyle: 버튼의 겉모양을 한곳에서 정하는 방법. configuration.label이 버튼 글자다.
 private struct QuickChipStyle: ButtonStyle {
     let textColor: Color
@@ -139,26 +134,29 @@ private struct QuickChipStyle: ButtonStyle {
             .foregroundStyle(textColor)
             .padding(.horizontal, Metrics.s12)
             .padding(.vertical, Metrics.s4)
-            // 누르고 있는 동안만 바탕을 line2로 진하게
             .background(
-                configuration.isPressed ? Theme.line2 : Theme.sel,
-                in: RoundedRectangle(cornerRadius: Metrics.radiusControl)
+                configuration.isPressed ? CalendarStyle.chipPressed : CalendarStyle.chipFill,
+                in: Capsule()
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: Metrics.radiusControl)
-                    .strokeBorder(Theme.line2, lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Metrics.radiusControl))
+            .contentShape(Capsule())
     }
 }
 
+/// 프리뷰용 팝오버 흉내: 팝오버가 칠해 줄 카드 바탕과 둥근 모서리를 대신 그린다.
+private func popoverStandIn(_ content: some View) -> some View {
+    content
+        .background(CalendarStyle.cardFill)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.2), radius: 16, y: 10)
+        .padding(Metrics.s32)
+        .background(Theme.panel)
+}
+
 #Preview("날짜 팝오버") {
-    DateChoiceContent(
+    popoverStandIn(DateChoiceContent(
         currentDate: Date(), today: Date(), calendar: .current,
         onPick: { _ in }, onClear: {}
-    )
-    .padding(Metrics.s24)
-    .background(Theme.panel)
+    ))
     .preferredColorScheme(.dark)
 }
 
@@ -169,13 +167,11 @@ private func previewDate(_ d: Int) -> Date {
 
 /// 네 상태를 한 화면에: 오늘 3일, 고른 날 9일, 커서 17일, 마우스 22일
 private func stateShowcase() -> some View {
-    DateChoiceContent(
+    popoverStandIn(DateChoiceContent(
         currentDate: previewDate(9), today: previewDate(3), calendar: .current,
         onPick: { _ in }, onClear: {},
         previewCursor: previewDate(17), previewHover: previewDate(22)
-    )
-    .padding(Metrics.s24)
-    .background(Theme.panel)
+    ))
 }
 
 #Preview("상태 모음 · 다크") {
