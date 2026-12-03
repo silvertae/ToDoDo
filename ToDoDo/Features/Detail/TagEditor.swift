@@ -46,7 +46,7 @@ struct TagEditor: View {
         // 값은 먼저 읽어 두고, 비우는 일은 다음 차례로 미룬다.
         Task { @MainActor in draft = "" }
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-            Self.addTags(from: input, to: item, in: modelContext)
+            TagEditing.addTags(from: input, to: item, in: modelContext)
         }
         save()
     }
@@ -63,21 +63,6 @@ struct TagEditor: View {
             try modelContext.save()
         } catch {
             assertionFailure("저장 실패: \(error)")
-        }
-    }
-
-    /// 쉼표로 나눈 이름마다 태그를 붙인다. 빈 조각은 건너뛴다.
-    /// 기존 태그 목록은 저장소에서 바로 읽고, 이번에 만든 태그도 목록에 더해서
-    /// 같은 새 이름이 두 번 나와도 태그가 둘 생기지 않게 한다.
-    static func addTags(from input: String, to item: TodoItem, in context: ModelContext) {
-        var existing = (try? context.fetch(FetchDescriptor<TodoTag>())) ?? []
-        for part in input.split(separator: ",") {
-            guard let tag = TagEditing.addTag(named: String(part), to: item, existing: existing, in: context)
-            else { continue }
-            // ===: 같은 객체인지 비교 (값이 아니라 참조 비교)
-            if !existing.contains(where: { $0 === tag }) {
-                existing.append(tag)
-            }
         }
     }
 }
