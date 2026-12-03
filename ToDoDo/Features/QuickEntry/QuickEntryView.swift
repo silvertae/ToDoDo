@@ -1,0 +1,178 @@
+import SwiftUI
+import SwiftData
+
+/// Quick Entry 창의 내용. 다른 앱 위에 뜬 작은 카드에서 할 일 하나를 바로 만든다.
+/// 창(NSPanel)은 QuickEntryPanelController가 열고 닫는다. 이 뷰는 열 때마다 새로 만들어져 빈 입력으로 시작한다.
+struct QuickEntryView: View {
+    /// 저장했거나 Esc를 눌렀을 때 창을 닫아 달라고 부른다.
+    let onClose: () -> Void
+    /// 창 담당(컨트롤러)이 "이제 닫는다"를 알려 주는 통로. 그때 열린 팝오버를 먼저 닫는다.
+    var session = QuickEntrySession()
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // @Query: SwiftData에서 그룹 목록을 읽어 온다. 열어 둔 사이 바뀌어도 자동으로 갱신된다.
+    @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
+
+    @State private var draft = QuickEntryDraft()
+    // 팝오버 세 개의 "열림" 상태. 창을 닫을 때 한꺼번에 내리려고 이 뷰가 쥔다.
+    @State private var isWhenPickerPresented = false
+    @State private var isDeadlinePickerPresented = false
+    @State private var isGroupPickerPresented = false
+    /// ↩를 빠르게 두 번 눌러도 한 번만 저장하도록 막는 깃발
+    @State private var isSaving = false
+    /// 등장 모션용 깃발. onAppear에서 켠다.
+    @State private var appeared = false
+    @FocusState private var titleFocused: Bool
+
+    // 창을 연 순간의 오늘·달력 (뷰가 열 때마다 새로 만들어지므로 그 순간 값이 된다)
+    @State private var today = Date()
+    private let calendar = Calendar.current
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Metrics.s12) {
+            titleField
+            notesField
+            controls
+            hint
+        }
+        .padding(Metrics.s16)
+        .frame(width: 520, alignment: .leading)
+        .background(Theme.pop)
+        .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
+        .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
+        // 등장: 살짝 작은 크기·투명에서 제자리로. 동작 줄이기면 투명도만.
+        // (뷰를 넣고 빼는 transition 대신 값으로 바꿔, 창 크기가 처음부터 정해지게 한다)
+        .scaleEffect(appeared || reduceMotion ? 1 : 0.98, anchor: .top)
+        .opacity(appeared ? 1 : 0)
+        // 카드 그림자가 창 가장자리에서 잘리지 않도록 둘레에 투명한 여백을 둔다
+        .padding(Metrics.s24)
+        // .onExitCommand: macOS에서 Esc를 눌렀을 때 불린다. 팝오버가 열려 있으면 팝오버 쪽이 먼저 받는다.
+        .onExitCommand(perform: onClose)
+        // 컨트롤러가 닫기 시작하면(단축키 다시 누름 등) 열린 팝오버를 먼저 내린다.
+        .onChange(of: session.isClosing) { _, isClosing in
+            guard isClosing else { return }
+            isWhenPickerPresented = false
+            isDeadlinePickerPresented = false
+            isGroupPickerPresented = false
+        }
+        .onAppear {
+            withAnimation(Motion.standard(reduceMotion: reduceMotion)) { appeared = true }
+            titleFocused = true
+            // 창이 key가 되기 전에 불리면 포커스가 무시될 수 있어 다음 차례에 한 번 더 준다.
+            Task { @MainActor in titleFocused = true }
+        }
+    }
+
+    // MARK: - 줄들
+
+    private var titleField: some View {
+        TextField("새 할 일", text: $draft.title)
+            .textFieldStyle(.plain)
+            .font(Typography.detailTitle)
+            .tracking(Typography.detailTitleTracking)
+            .foregroundStyle(Theme.ink)
+            .focused($titleFocused)
+            .onSubmit(submit)
+    }
+
+    private var notesField: some View {
+        // axis: .vertical — 여러 줄로 늘어나는 입력칸. ↩는 onSubmit(저장), ⌥↩는 줄바꿈이다.
+        TextField("메모", text: $draft.notes, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...4)
+            .font(Typography.taskTitle)
+            .foregroundStyle(Theme.muted)
+            .onSubmit(submit)
+    }
+
+    /// 날짜·그룹 한 줄, 중요도·태그 한 줄. (520 너비에 모두 한 줄로 넣으면 태그 칸이 사라져 둘로 나눴다)
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: Metrics.s8) {
+            HStack(spacing: Metrics.s16) {
+                labeled("언제") {
+                    DateFieldButton(title: "언제 할지", date: $draft.whenDate,
+                                    today: today, calendar: calendar, display: dueText.detailWhen,
+                                    isPresented: $isWhenPickerPresented)
+                }
+                labeled("마감") {
+                    DateFieldButton(title: "마감", date: $draft.deadline,
+                                    today: today, calendar: calendar, display: dueText.detailWhen,
+                                    isPresented: $isDeadlinePickerPresented)
+                }
+                Spacer(minLength: 0)
+                GroupPickerButton(group: groupBinding, groups: groups, isPresented: $isGroupPickerPresented)
+            }
+            HStack(spacing: Metrics.s16) {
+                PriorityPicker(priority: $draft.priority)
+                    .fixedSize()
+                TextField("태그, 쉼표로 구분", text: $draft.tagText)
+                    .textFieldStyle(.plain)
+                    .font(Typography.sidebarItem)
+                    .foregroundStyle(Theme.ink)
+                    .onSubmit(submit)
+            }
+        }
+    }
+
+    private var hint: some View {
+        Text("↩ 저장 · esc 닫기")
+            .font(Typography.mono)
+            .foregroundStyle(Theme.subtle)
+    }
+
+    /// 작은 회색 라벨 + 값
+    private func labeled<Value: View>(_ label: String, @ViewBuilder value: () -> Value) -> some View {
+        HStack(spacing: Metrics.s8) {
+            Text(label)
+                .font(Typography.caption)
+                .foregroundStyle(Theme.subtle)
+            value()
+        }
+        .fixedSize()
+    }
+
+    // MARK: - 값 연결
+
+    private var dueText: DueText { DueText(today: today, calendar: calendar) }
+
+    /// Binding(get:set:): draft에는 그룹 ID만 있으므로, 그룹 객체와 ID 사이를 오가는 연결을 직접 만든다.
+    private var groupBinding: Binding<TodoGroup?> {
+        Binding(
+            get: { draft.groupID.flatMap { id in groups.first { $0.persistentModelID == id } } },
+            set: { draft.groupID = $0?.persistentModelID }
+        )
+    }
+
+    // MARK: - 저장
+
+    /// ↩: 어느 칸에서 누르든 저장하고 닫는다.
+    /// 한글 조합 중에 ↩를 누르면 마지막 음절이 아직 draft에 안 들어왔을 수 있다.
+    /// 그래서 한 차례 미뤄(다음 메인 스레드 차례), 조합이 끝난 값을 읽어 저장한다.
+    /// isSaving: 미뤄 둔 저장이 끝나기 전에 ↩가 또 오면 무시한다 (두 번 저장 방지).
+    private func submit() {
+        guard !isSaving else { return }
+        isSaving = true
+        Task { @MainActor in
+            // 제목이 비어 저장하지 않았으면 다시 ↩를 받을 수 있게 깃발을 내린다.
+            guard draft.canSave else { isSaving = false; return }
+            draft.save(groups: groups, calendar: calendar, in: modelContext)
+            onClose()
+        }
+    }
+}
+
+#Preview("Quick Entry 다크") {
+    QuickEntryView(onClose: {})
+        .modelContainer(PreviewData.makeContainer())
+        .background(Theme.panel)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Quick Entry 라이트") {
+    QuickEntryView(onClose: {})
+        .modelContainer(PreviewData.makeContainer())
+        .background(Theme.panel)
+        .preferredColorScheme(.light)
+}

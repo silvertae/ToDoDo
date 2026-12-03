@@ -1,16 +1,29 @@
 import SwiftUI
 import SwiftData
+import KeyboardShortcuts
 
 @main
 struct ToDoDoApp: App {
-    // 앱 전체가 공유하는 저장소. 만들지 못하면 앱을 계속할 수 없으므로 fatalError.
-    private let container: ModelContainer = {
+    // 앱 전체가 공유하는 저장소. 메인 창과 Quick Entry 창이 같은 것을 쓴다.
+    private let container: ModelContainer
+    /// 전역 단축키(⌃⌥Space)로 여는 Quick Entry 창 담당
+    private let quickEntry: QuickEntryPanelController
+
+    // init: 앱이 시작될 때 한 번 불린다. 저장소와 Quick Entry 창 담당을 만들고 단축키를 등록한다.
+    init() {
+        let container: ModelContainer
         do {
-            return try AppSchema.makeContainer(inMemory: false)
+            container = try AppSchema.makeContainer(inMemory: false)
         } catch {
+            // 만들지 못하면 앱을 계속할 수 없으므로 fatalError.
             fatalError("ModelContainer 생성 실패: \(error)")
         }
-    }()
+        let controller = QuickEntryPanelController(container: container)
+        self.container = container
+        self.quickEntry = controller
+        // 다른 앱을 쓰는 중에도 단축키를 떼는 순간 불린다.
+        KeyboardShortcuts.onKeyUp(for: .quickEntry) { controller.toggle() }
+    }
 
     var body: some Scene {
         WindowGroup {
