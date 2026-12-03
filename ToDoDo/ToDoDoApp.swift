@@ -14,8 +14,23 @@ struct ToDoDoApp: App {
     // init: 앱이 시작될 때 한 번 불린다. 저장소와 Quick Entry 창 담당을 만들고 단축키를 등록한다.
     init() {
         let container: ModelContainer
+        // 샘플 저장소를 쓰는 중이거나 테스트 중이면 알림을 예약하지 않는다.
+        // (샘플 마감이 실제 알림을 덮어쓰거나, 테스트가 알림 권한을 묻지 않게)
+        var shouldStartNotifier = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
         do {
+            #if DEBUG
+            // 실행 인수 `-sampleStore YES`로 켠다. 진짜 저장소와 다른 파일을 쓰므로 실제 데이터는 건드리지 않는다.
+            if UserDefaults.standard.bool(forKey: "sampleStore") {
+                let url = URL.applicationSupportDirectory.appending(path: "ToDoDo-sample.store")
+                container = try AppSchema.makeContainer(url: url)
+                _ = try SampleData.seedIfEmpty(count: 1000, in: container.mainContext, now: Date(), calendar: .current)
+                shouldStartNotifier = false
+            } else {
+                container = try AppSchema.makeContainer(inMemory: false)
+            }
+            #else
             container = try AppSchema.makeContainer(inMemory: false)
+            #endif
         } catch {
             // 만들지 못하면 앱을 계속할 수 없으므로 fatalError.
             fatalError("ModelContainer 생성 실패: \(error)")
@@ -25,7 +40,7 @@ struct ToDoDoApp: App {
         self.quickEntry = controller
         let notifier = DeadlineNotifier(container: container)
         self.notifier = notifier
-        notifier.start()
+        if shouldStartNotifier { notifier.start() }
         // 다른 앱을 쓰는 중에도 단축키를 떼는 순간 불린다.
         KeyboardShortcuts.onKeyUp(for: .quickEntry) { controller.toggle() }
     }
