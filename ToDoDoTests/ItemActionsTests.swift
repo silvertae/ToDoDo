@@ -42,4 +42,30 @@ struct ItemActionsTests {
         ItemActions.togglePin(item)
         #expect(!item.isPinned)
     }
+
+    @Test func 다른_그룹으로_옮기면_true와_함께_바뀐다() {
+        let a = TodoGroup(), b = TodoGroup()
+        let item = TodoItem()
+        item.group = a
+        #expect(ItemActions.moveToGroup(item, to: b))
+        #expect(item.group === b)
+    }
+
+    @Test func 같은_그룹이면_false() {
+        let a = TodoGroup()
+        let item = TodoItem()
+        item.group = a
+        #expect(!ItemActions.moveToGroup(item, to: a))
+        #expect(item.group === a)
+    }
+
+    @Test func 미분류와_그룹_사이를_오간다() {
+        let a = TodoGroup()
+        let item = TodoItem()
+        #expect(ItemActions.moveToGroup(item, to: a))
+        #expect(item.group === a)
+        #expect(ItemActions.moveToGroup(item, to: nil))
+        #expect(item.group == nil)
+        #expect(!ItemActions.moveToGroup(item, to: nil))
+    }
 }

@@ -141,9 +141,13 @@ struct SidebarView: View {
             }
         }
         // 끌기(.draggable)는 GroupRow 안에서 붙인다 (이름 편집 중에는 끄기 위해).
-        // .dropDestination: 다른 그룹 줄을 이 줄 위에 놓으면 그 자리로 옮긴다.
+        // .dropDestination: 다른 그룹 줄을 이 줄 위에 놓으면 그 자리로 옮기고,
+        // 할 일 줄을 놓으면 그 할 일을 이 그룹으로 옮긴다.
         .dropDestination(for: String.self) { payloads, _ in
             guard let payload = payloads.first else { return false }
+            if ItemDrag.id(from: payload) != nil {
+                return moveItem(payload: payload, onto: group)
+            }
             return moveGroup(payload: payload, onto: group)
         } isTargeted: { targeted in
             if targeted {
@@ -202,6 +206,23 @@ struct SidebarView: View {
         }
         save()
         Haptics.tap()  // 순서가 바뀐 순간
+        return true
+    }
+
+    /// 끌어 온 할 일을 target 그룹으로 옮긴다. 정렬 순서·선택은 그대로. 이미 그 그룹이면 false.
+    private func moveItem(payload: String, onto target: TodoGroup) -> Bool {
+        dropTargetID = nil
+        guard let itemID = ItemDrag.id(from: payload) else { return false }
+        // 식별자로 할 일을 찾는다 (model(for:)는 없는 ID에서 죽을 수 있어 fetch를 쓴다)
+        let descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == itemID })
+        guard let item = try? modelContext.fetch(descriptor).first else { return false }
+        var moved = false
+        withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+            moved = ItemActions.moveToGroup(item, to: target)
+        }
+        guard moved else { return false }
+        save()
+        Haptics.tap()
         return true
     }
 
