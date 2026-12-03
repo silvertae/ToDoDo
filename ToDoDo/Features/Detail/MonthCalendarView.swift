@@ -88,10 +88,13 @@ struct MonthCalendarView: View {
         }
     }
 
-    /// 보이는 달만 넘긴다. 커서는 그대로 둔다.
+    /// 달을 넘기면 커서도 새 달의 같은 날로 옮긴다(없는 날이면 그달 마지막 날).
+    /// 커서가 늘 보이는 달 안에 있으므로 Return은 화면에 보이는 날만 고른다.
     private func monthButton(systemImage: String, label: String, by months: Int) -> some View {
         Button {
-            visibleMonth = MonthGrid.addMonths(months, to: visibleMonth, calendar: cal)
+            cursor = MonthGrid.cursorMovingMonths(months, from: cursor, calendar: cal)
+            // 보이는 달은 커서의 달로 맞춘다. visibleMonth가 바뀌니 페이드 전환은 그대로 일어난다.
+            visibleMonth = MonthGrid.startOfMonth(cursor, calendar: cal)
         } label: {
             Image(systemName: systemImage)
                 .font(CalendarStyle.arrowFont)

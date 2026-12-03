@@ -33,6 +33,14 @@ enum MonthGrid {
         return startOfMonth(moved, calendar: calendar)
     }
 
+    /// 커서를 n달(음수면 뒤로) 옮긴다. 같은 '일'로, 그달에 없는 날이면 그달 마지막 날
+    /// (예: 1월 31일 + 1달 → 2월 28일, 윤년이면 29일). 결과는 그날 0시.
+    static func cursorMovingMonths(_ n: Int, from cursor: Date, calendar: Calendar) -> Date {
+        let start = calendar.startOfDay(for: cursor)
+        // Foundation의 달 더하기는 없는 날을 그달 마지막 날로 맞춘다 (테스트로 확인).
+        return calendar.date(byAdding: .month, value: n, to: start) ?? start
+    }
+
     /// 항상 42칸(6주 × 7일). 그달이 아닌 칸은 nil, 날짜 칸은 그날 0시.
     /// 칸 수가 고정이라 4줄·5줄 달에서도 달력 높이가 바뀌지 않는다.
     static func cells(month: Date, calendar: Calendar) -> [Date?] {
