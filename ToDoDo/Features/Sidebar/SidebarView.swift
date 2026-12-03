@@ -24,8 +24,14 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    searchField
-                        .padding(.bottom, Metrics.s12)
+                    Button {
+                        appState.isSearchPresented = true
+                    } label: {
+                        searchField
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("검색")
+                    .padding(.bottom, Metrics.s12)
 
                     ForEach(SmartList.allCases) { list in
                         SidebarRow(
@@ -236,7 +242,7 @@ struct SidebarView: View {
 
     // MARK: - 공통 모양
 
-    // 검색 자리 (계획 4 전까지 동작 없음)
+    // 검색 자리 (누르면 ⌘K 검색 창이 열린다)
     private var searchField: some View {
         HStack(spacing: Metrics.s8) {
             Image(systemName: "magnifyingglass")

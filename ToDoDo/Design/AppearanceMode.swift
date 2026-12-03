@@ -13,6 +13,15 @@ enum AppearanceMode: String, CaseIterable {
         }
     }
 
+    /// 설정 창 선택지에 보이는 이름
+    var title: String {
+        switch self {
+        case .system: return "시스템 설정 따르기"
+        case .light: return "라이트"
+        case .dark: return "다크"
+        }
+    }
+
     /// 지금 보이는 모드의 반대로 바꾼다 (⌘⇧L용).
     func toggled(current: ColorScheme) -> AppearanceMode {
         current == .dark ? .light : .dark

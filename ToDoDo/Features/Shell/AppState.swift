@@ -52,9 +52,19 @@ final class AppState {
     /// 값이 바뀌면 목록이 키보드 포커스를 가져간다. 숫자 자체는 의미 없고 "바뀌었다"는 신호다.
     var listFocusRequest: Int = 0
     var detailPopover: DetailPopover?
+    /// ⌘K 검색 창이 떠 있는지.
+    var isSearchPresented = false
 
     func requestListFocus() {
         listFocusRequest &+= 1  // &+=: 넘쳐도 멈추지 않고 돌아가는 덧셈
+    }
+
+    /// 검색 결과를 연다: 목록을 옮기고, 할 일이면 선택하고(목적지만이면 선택을 비우고), 창을 닫고 목록에 포커스를 준다.
+    func openSearchResult(_ destination: SidebarSelection, itemID: PersistentIdentifier?) {
+        sidebar = destination
+        selectedItemID = itemID
+        isSearchPresented = false
+        requestListFocus()
     }
 
     var rules: ListRules { ListRules(today: today, calendar: calendar) }

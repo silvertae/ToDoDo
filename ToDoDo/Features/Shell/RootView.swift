@@ -16,6 +16,7 @@ struct ShellActions {
     let isPinned: Bool
     let togglePin: () -> Void
     let moveToGroup: () -> Void
+    let openSearch: () -> Void
 }
 
 extension FocusedValues {
@@ -52,6 +53,15 @@ struct RootView: View {
             DetailView()
                 .navigationSplitViewColumnWidth(Metrics.detailWidth)
         }
+        // 검색 창: 메인 화면 위에 띄운다. 바깥은 투명한 클릭 영역(어둡게 덮지 않는다).
+        .overlay(alignment: .top) {
+            if appState.isSearchPresented {
+                SearchPalette()
+                    // 등장·사라짐: 살짝 작아지며 옅어짐. 동작 줄이기면 투명도만.
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
+        }
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: appState.isSearchPresented)
         .environment(appState)  // 하위 뷰들이 @Environment(AppState.self)로 꺼내 쓴다
         .preferredColorScheme(appearance.colorScheme)
         .focusedSceneValue(\.shellActions, actions)
@@ -87,14 +97,21 @@ struct RootView: View {
     private var actions: ShellActions {
         ShellActions(
             newItem: {
+                // 검색 창이 열려 있으면 먼저 닫고 새 할 일을 만든다.
+                appState.isSearchPresented = false
                 withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                     _ = appState.makeNewItem(in: modelContext, groups: groups, tags: tags)
                 }
             },
-            showList: { list in appState.sidebar = .smart(list) },
+            showList: { list in
+                appState.isSearchPresented = false
+                appState.sidebar = .smart(list)
+                appState.requestListFocus()
+            },
             toggleAppearance: { appearance = appearance.toggled(current: colorScheme) },
             // 메뉴 활성 여부는 선택 ID만 본다. 실제 동작은 아래에서 fetch로 다시 확인한다.
-            hasSelection: appState.selectedItemID != nil,
+            // 검색 창이 열려 있는 동안엔 뒤쪽 목록을 건드리지 않도록 비활성.
+            hasSelection: appState.selectedItemID != nil && !appState.isSearchPresented,
             sendToToday: {
                 guard let item = selectedItem() else { return }
                 withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
@@ -115,7 +132,8 @@ struct RootView: View {
             moveToGroup: {
                 guard selectedItem() != nil else { return }
                 appState.detailPopover = .group
-            }
+            },
+            openSearch: { appState.isSearchPresented = true }
         )
     }
 }
