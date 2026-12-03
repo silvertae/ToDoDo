@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox  // 물리 키 번호 상수(kVK_ANSI_A 등)
 import SwiftUI
 import SwiftData
 
@@ -47,11 +48,14 @@ final class QuickEntryPanel: NSPanel {
         // 장치별 비트 등을 걷고 ⌘⇧⌥⌃만 본다.
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard modifiers.contains(.command) else { return false }
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        // 글자 대신 물리 키 번호(keyCode)로 비교한다. 한글 입력 상태에서는 글자가 자모로 올 수 있어서다.
+        // kVK_ANSI_*: Carbon이 정한 키보드 자판 위치 번호 (A, C, V, X, Z, Q 자리)
+        let key = Int(event.keyCode)
+        let editKeys = [kVK_ANSI_A, kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_X, kVK_ANSI_Z, kVK_ANSI_Q]
         let passesToMenu: Bool
         switch modifiers {
-        case [.command]: passesToMenu = ["a", "c", "v", "x", "z", "q"].contains(key)
-        case [.command, .shift]: passesToMenu = key == "z"  // ⇧⌘Z 다시 실행
+        case [.command]: passesToMenu = editKeys.contains(key)
+        case [.command, .shift]: passesToMenu = key == kVK_ANSI_Z  // ⇧⌘Z 다시 실행
         default: passesToMenu = false
         }
         // true를 돌려주면 "처리했다"는 뜻이라 메뉴로 가지 않는다.
