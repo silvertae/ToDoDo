@@ -3,7 +3,7 @@ import Foundation
 /// 예약할 알림 하나 (날짜별로 하나).
 struct DeadlineReminder: Equatable {
     let id: String        // "deadline-2026-12-04"
-    let fireDate: Date    // 마감일 0시 + minutes
+    let fireDate: Date    // 마감일의 설정 시각(시·분)
     let title: String     // "오늘 마감"
     let body: String      // "A" / "A, B" / "A, B 외 N개"
 }
@@ -22,7 +22,7 @@ enum DeadlineReminders {
 
         var reminders: [DeadlineReminder] = []
         for (dayStart, group) in byDay {
-            guard let fireDate = calendar.date(byAdding: .minute, value: minutes, to: dayStart),
+            guard let fireDate = time(minutes, on: dayStart, calendar: calendar),
                   fireDate > now else { continue }
             reminders.append(DeadlineReminder(
                 id: idPrefix + dateString(dayStart, calendar: calendar),
@@ -37,7 +37,15 @@ enum DeadlineReminders {
 
     /// 설정 화면 DatePicker용: 분 → 그날의 시각
     static func date(fromMinutes minutes: Int, on day: Date, calendar: Calendar) -> Date {
-        calendar.date(byAdding: .minute, value: minutes, to: calendar.startOfDay(for: day)) ?? day
+        time(minutes, on: day, calendar: calendar) ?? day
+    }
+
+    /// 그날의 "minutes분 = 시·분" 시각. 0시에 분을 더하지 않는 이유: 서머타임 전환일은 하루가 23·25시간이라
+    /// 9시(540분)가 8시나 10시가 된다. bySettingHour는 그날의 시계 시각을 맞춘다.
+    /// 그 시각이 없는 날(봄 전환일 2:30)은 다음에 있는 시각(3:00)을 준다.
+    private static func time(_ minutes: Int, on day: Date, calendar: Calendar) -> Date? {
+        calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0,
+                      of: calendar.startOfDay(for: day))
     }
 
     /// 설정 화면 DatePicker용: 시각 → 0시부터의 분
