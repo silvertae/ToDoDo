@@ -6,6 +6,8 @@ import SwiftData
 struct QuickEntryView: View {
     /// 저장했거나 Esc를 눌렀을 때 창을 닫아 달라고 부른다.
     let onClose: () -> Void
+    /// 창 담당(컨트롤러)이 "이제 닫는다"를 알려 주는 통로. 그때 열린 팝오버를 먼저 닫는다.
+    var session = QuickEntrySession()
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -13,7 +15,12 @@ struct QuickEntryView: View {
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
 
     @State private var draft = QuickEntryDraft()
+    // 팝오버 세 개의 "열림" 상태. 창을 닫을 때 한꺼번에 내리려고 이 뷰가 쥔다.
+    @State private var isWhenPickerPresented = false
+    @State private var isDeadlinePickerPresented = false
     @State private var isGroupPickerPresented = false
+    /// ↩를 빠르게 두 번 눌러도 한 번만 저장하도록 막는 깃발
+    @State private var isSaving = false
     /// 등장 모션용 깃발. onAppear에서 켠다.
     @State private var appeared = false
     @FocusState private var titleFocused: Bool
@@ -43,6 +50,13 @@ struct QuickEntryView: View {
         .padding(Metrics.s24)
         // .onExitCommand: macOS에서 Esc를 눌렀을 때 불린다. 팝오버가 열려 있으면 팝오버 쪽이 먼저 받는다.
         .onExitCommand(perform: onClose)
+        // 컨트롤러가 닫기 시작하면(단축키 다시 누름 등) 열린 팝오버를 먼저 내린다.
+        .onChange(of: session.isClosing) { _, isClosing in
+            guard isClosing else { return }
+            isWhenPickerPresented = false
+            isDeadlinePickerPresented = false
+            isGroupPickerPresented = false
+        }
         .onAppear {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) { appeared = true }
             titleFocused = true
@@ -79,11 +93,13 @@ struct QuickEntryView: View {
             HStack(spacing: Metrics.s16) {
                 labeled("언제") {
                     DateFieldButton(title: "언제 할지", date: $draft.whenDate,
-                                    today: today, calendar: calendar, display: dueText.detailWhen)
+                                    today: today, calendar: calendar, display: dueText.detailWhen,
+                                    isPresented: $isWhenPickerPresented)
                 }
                 labeled("마감") {
                     DateFieldButton(title: "마감", date: $draft.deadline,
-                                    today: today, calendar: calendar, display: dueText.detailWhen)
+                                    today: today, calendar: calendar, display: dueText.detailWhen,
+                                    isPresented: $isDeadlinePickerPresented)
                 }
                 Spacer(minLength: 0)
                 GroupPickerButton(group: groupBinding, groups: groups, isPresented: $isGroupPickerPresented)
@@ -134,9 +150,13 @@ struct QuickEntryView: View {
     /// ↩: 어느 칸에서 누르든 저장하고 닫는다.
     /// 한글 조합 중에 ↩를 누르면 마지막 음절이 아직 draft에 안 들어왔을 수 있다.
     /// 그래서 한 차례 미뤄(다음 메인 스레드 차례), 조합이 끝난 값을 읽어 저장한다.
+    /// isSaving: 미뤄 둔 저장이 끝나기 전에 ↩가 또 오면 무시한다 (두 번 저장 방지).
     private func submit() {
+        guard !isSaving else { return }
+        isSaving = true
         Task { @MainActor in
-            guard draft.canSave else { return }
+            // 제목이 비어 저장하지 않았으면 다시 ↩를 받을 수 있게 깃발을 내린다.
+            guard draft.canSave else { isSaving = false; return }
             draft.save(groups: groups, calendar: calendar, in: modelContext)
             onClose()
         }

@@ -36,6 +36,34 @@ final class QuickEntryPanel: NSPanel {
     // override: 부모 클래스(NSPanel)의 동작을 바꾼다.
     // 제목 막대가 안 보이는 창은 기본적으로 key가 될 수 없어 글자 입력을 못 받으므로 true로 둔다.
     override var canBecomeKey: Bool { true }
+
+    /// ⌘ 단축키(key equivalent) 처리.
+    /// AppKit은 ⌘ 조합을 먼저 key 창의 performKeyEquivalent에 묻고, 아무도 처리하지 않으면(false)
+    /// 그다음에 메뉴 막대(mainMenu)로 보낸다. 그러면 숨은 메인 창의 메뉴 명령(⌘N, ⌘1 등)이 실행될 수 있다.
+    /// 그래서 편집 기본 키(⌘A/C/V/X/Z, ⇧⌘Z)와 ⌘Q만 메뉴로 넘기고, 나머지 ⌘ 조합은 여기서 삼킨다.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // 창 안의 뷰(입력칸 등)가 먼저 처리할 기회를 갖는다.
+        if super.performKeyEquivalent(with: event) { return true }
+        // 장치별 비트 등을 걷고 ⌘⇧⌥⌃만 본다.
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard modifiers.contains(.command) else { return false }
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let passesToMenu: Bool
+        switch modifiers {
+        case [.command]: passesToMenu = ["a", "c", "v", "x", "z", "q"].contains(key)
+        case [.command, .shift]: passesToMenu = key == "z"  // ⇧⌘Z 다시 실행
+        default: passesToMenu = false
+        }
+        // true를 돌려주면 "처리했다"는 뜻이라 메뉴로 가지 않는다.
+        return !passesToMenu
+    }
+}
+
+/// 컨트롤러 → 뷰 신호. @Observable: 값이 바뀌면 이 값을 읽는 SwiftUI 뷰가 알아챈다.
+@Observable
+final class QuickEntrySession {
+    /// 창을 닫기 시작했다. 뷰는 이때 열린 팝오버를 내린다.
+    var isClosing = false
 }
 
 /// Quick Entry 창을 열고 닫는다. 앱 전체에서 하나만 만들어 쓴다.
@@ -76,14 +104,30 @@ final class QuickEntryPanelController {
 
     func close() {
         guard panel.isVisible else { return }
+        // 1) 뷰에 알려 열린 팝오버(날짜·그룹)의 열림 상태를 먼저 내린다.
+        session?.isClosing = true
+        session = nil
+        // 2) 창을 숨긴다 (자식 창인 팝오버도 함께 숨는다).
         panel.orderOut(nil)
-        // SwiftUI 뷰(와 그 안의 팝오버)를 떼어 낸다. 다음에 열 때 새 뷰로 빈 입력부터 시작한다.
-        panel.contentView = nil
+        // 3) 다음 차례(SwiftUI가 팝오버를 정상적으로 닫은 뒤)에 SwiftUI 뷰를 떼어 낸다.
+        //    다음에 열 때 새 뷰로 빈 입력부터 시작한다.
+        //    그 사이 다시 열었으면 새 뷰를 지우면 안 되므로, 지금 뷰 그대로일 때만 뗀다.
+        let closingView = panel.contentView
+        Task { @MainActor [panel] in
+            if panel.contentView === closingView, !panel.isVisible {
+                panel.contentView = nil
+            }
+        }
     }
 
+    /// 지금 열린 창의 신호 통로. 열 때마다 새로 만든다.
+    private var session: QuickEntrySession?
+
     private func open() {
+        let session = QuickEntrySession()
+        self.session = session
         // 매번 새 NSHostingView: SwiftUI 뷰를 AppKit 창 안에 넣는 다리. 새로 만들어야 입력이 비어 있다.
-        let root = QuickEntryView(onClose: { [weak self] in self?.close() })
+        let root = QuickEntryView(onClose: { [weak self] in self?.close() }, session: session)
             .modelContainer(container)
         let hostingView = NSHostingView(rootView: root)
         panel.contentView = hostingView
