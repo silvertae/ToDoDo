@@ -155,6 +155,8 @@ struct TaskListView: View {
                                 order: order)
                         .id(item.persistentModelID)  // scrollTo가 찾을 이름표
                         .contextMenu { rowMenu(item, order: order) }
+                        // 줄이 빠질 때(완료 등)는 서서히 사라진다. 높이 변화는 withAnimation이 맡는다.
+                        .transition(.opacity)
                     Rectangle().fill(Theme.line).frame(height: 1)  // 줄 사이 구분선
                 }
             }
@@ -249,6 +251,7 @@ struct TaskListView: View {
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
             appState.toggleComplete(item, order: order, in: modelContext)
         }
+        if item.isCompleted { Haptics.tap() }  // Space·메뉴로 완료가 된 순간에만
     }
 
     private func delete(_ item: TodoItem, order: [PersistentIdentifier]) {

@@ -18,6 +18,8 @@ struct SidebarView: View {
     @State private var pendingDelete: PendingGroupDelete?
     /// 끌어다 놓기 중 위에 올라와 있는 그룹 줄
     @State private var dropTargetID: PersistentIdentifier?
+    // @Namespace: matchedGeometryEffect가 "같은 뷰"로 짝지을 때 쓰는 이름표 공간
+    @Namespace private var appearanceNamespace
 
     var body: some View {
         let rules = appState.rules  // 줄마다 새로 만들지 않도록 한 번만
@@ -201,6 +203,7 @@ struct SidebarView: View {
             Reorder.move(groups, fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
         }
         save()
+        Haptics.tap()  // 순서가 바뀐 순간
         return true
     }
 
@@ -260,6 +263,8 @@ struct SidebarView: View {
         .padding(Metrics.s4)
         .background(Theme.raise, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusControl).strokeBorder(Theme.line))
+        // 켜진 쪽이 바뀌면(버튼·⌘⇧L·시스템 설정 모두) 켜진 배경이 미끄러진다. 동작 줄이기에서는 즉시.
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: colorScheme)
     }
 
     private func appearanceButton(_ mode: AppearanceMode, title: String, symbol: String) -> some View {
@@ -275,8 +280,14 @@ struct SidebarView: View {
             .foregroundStyle(isOn ? Theme.ink : Theme.subtle)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Metrics.s8)
-            .background(isOn ? Theme.card : Color.clear,
-                        in: RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem))
+            .background {
+                if isOn {
+                    // matchedGeometryEffect: 같은 id의 뷰가 다른 자리에 나타나면 이전 자리에서 이동한 것처럼 보인다.
+                    RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem)
+                        .fill(Theme.card)
+                        .matchedGeometryEffect(id: "appearanceOn", in: appearanceNamespace)
+                }
+            }
             .contentShape(Rectangle())  // 빈 곳을 눌러도 버튼이 반응하게
         }
         .buttonStyle(.plain)
@@ -299,6 +310,8 @@ private struct SidebarRow<Leading: View>: View {
     @ViewBuilder let leading: (Bool) -> Leading
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: Metrics.s8) {
@@ -312,6 +325,9 @@ private struct SidebarRow<Leading: View>: View {
                     Text("\(count)")
                         .font(Typography.caption)
                         .foregroundStyle(Theme.subtle)
+                        // 숫자가 굴러가며 바뀐다 (animation 안에서만 동작)
+                        .contentTransition(.numericText())
+                        .animation(Motion.standard(reduceMotion: reduceMotion), value: count)
                 }
             }
             .padding(.horizontal, Metrics.s8)
