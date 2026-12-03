@@ -10,18 +10,13 @@ struct TaskListView: View {
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
     @Query private var tags: [TodoTag]
 
-    /// 카드 안의 한 구역. title이 nil이면 구역 라벨 없이 줄만 그린다.
-    private struct ListSection: Identifiable {
-        let id: String
-        let title: String?
-        let items: [TodoItem]
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             ScrollView {
-                let sections = makeSections()
+                let sections = TaskListSections.make(
+                    selection: appState.sidebar, items: items, groups: groups, tags: tags,
+                    rules: appState.rules, dueText: appState.dueText)
                 if sections.allSatisfy(\.items.isEmpty) {
                     Text("할 일이 없습니다")
                         .font(Typography.sidebarItem)
@@ -98,7 +93,7 @@ struct TaskListView: View {
 
     // MARK: - 카드
 
-    private func card(_ sections: [ListSection]) -> some View {
+    private func card(_ sections: [TaskListSection]) -> some View {
         // LazyVStack: 화면에 보이는 줄만 만든다 (할 일이 많아도 빠르게)
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(sections.filter { !$0.items.isEmpty }) { section in
@@ -121,36 +116,6 @@ struct TaskListView: View {
         // clipShape: 카드 모서리 밖으로 나가는 줄 배경을 잘라 낸다
         .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
-    }
-
-    /// 지금 사이드바 선택에 맞는 구역들
-    private func makeSections() -> [ListSection] {
-        let rules = appState.rules
-        switch appState.sidebar {
-        case .smart(.today):
-            let all = rules.items(for: .today, from: items)
-            return [
-                ListSection(id: "pinned", title: "고정됨", items: all.filter(\.isPinned)),
-                ListSection(id: "today", title: "오늘 할 일", items: all.filter { !$0.isPinned }),
-            ]
-        case .smart(.upcoming):
-            return rules.upcomingSections(from: items).map { section in
-                ListSection(id: "\(section.day.timeIntervalSince1970)",
-                        title: appState.dueText.detailWhen(section.day),
-                        items: section.items)
-            }
-        case .smart(let list):
-            return [ListSection(id: list.rawValue, title: nil, items: rules.items(for: list, from: items))]
-        case .group(let id):
-            let group = groups.first { $0.persistentModelID == id }
-            // 그룹을 못 찾으면(지워진 경우) 빈 목록
-            return [ListSection(id: "group", title: nil, items: group.map { rules.items(in: $0, from: items) } ?? [])]
-        case .unclassified:
-            return [ListSection(id: "unclassified", title: nil, items: rules.items(in: nil, from: items))]
-        case .tag(let id):
-            let tag = tags.first { $0.persistentModelID == id }
-            return [ListSection(id: "tag", title: nil, items: tag.map { rules.items(tagged: $0, from: items) } ?? [])]
-        }
     }
 
     private var completedTodayCount: Int {
