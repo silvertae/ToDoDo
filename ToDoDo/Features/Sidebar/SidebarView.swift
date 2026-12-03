@@ -18,8 +18,6 @@ struct SidebarView: View {
     @State private var pendingDelete: PendingGroupDelete?
     /// 끌어다 놓기 중 위에 올라와 있는 그룹 줄
     @State private var dropTargetID: PersistentIdentifier?
-    // @Namespace: matchedGeometryEffect가 "같은 뷰"로 짝지을 때 쓰는 이름표 공간
-    @Namespace private var appearanceNamespace
 
     var body: some View {
         let rules = appState.rules  // 줄마다 새로 만들지 않도록 한 번만
@@ -260,11 +258,27 @@ struct SidebarView: View {
             appearanceButton(.light, title: "라이트", symbol: "sun.max")
             appearanceButton(.dark, title: "다크", symbol: "moon")
         }
+        // 켜진 배경은 버튼 뒤에 한 장만 깔고, 좌우 위치만 움직인다.
+        .background { appearanceHighlight }
         .padding(Metrics.s4)
         .background(Theme.raise, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusControl).strokeBorder(Theme.line))
-        // 켜진 쪽이 바뀌면(버튼·⌘⇧L·시스템 설정 모두) 켜진 배경이 미끄러진다. 동작 줄이기에서는 즉시.
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: colorScheme)
+    }
+
+    // 켜진 쪽(라이트/다크)을 보여주는 배경. 위치(offset)만 애니메이션하므로 색이나 아이콘은 움직이지 않는다.
+    private var appearanceHighlight: some View {
+        // GeometryReader: 부모가 정해준 크기를 읽는다. 절반 너비(간격 제외)를 계산하려고 쓴다.
+        GeometryReader { proxy in
+            let half = (proxy.size.width - Metrics.s4) / 2
+            let isLight = colorScheme == .light
+            RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem)
+                .fill(Theme.card)
+                .frame(width: max(half, 0))
+                // animation(_:body:): body 안(위치)의 변화만 애니메이션한다. 첫 렌더에는 변화가 없어 애니메이션도 없다.
+                .animation(Motion.standard(reduceMotion: reduceMotion)) { content in
+                    content.offset(x: isLight ? 0 : half + Metrics.s4)
+                }
+        }
     }
 
     private func appearanceButton(_ mode: AppearanceMode, title: String, symbol: String) -> some View {
@@ -280,14 +294,6 @@ struct SidebarView: View {
             .foregroundStyle(isOn ? Theme.ink : Theme.subtle)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Metrics.s8)
-            .background {
-                if isOn {
-                    // matchedGeometryEffect: 같은 id의 뷰가 다른 자리에 나타나면 이전 자리에서 이동한 것처럼 보인다.
-                    RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem)
-                        .fill(Theme.card)
-                        .matchedGeometryEffect(id: "appearanceOn", in: appearanceNamespace)
-                }
-            }
             .contentShape(Rectangle())  // 빈 곳을 눌러도 버튼이 반응하게
         }
         .buttonStyle(.plain)
