@@ -1,3 +1,4 @@
+import KeyboardShortcuts
 import SwiftUI
 
 /// 목록 아래 단축키 안내 줄.
@@ -7,15 +8,22 @@ struct ShortcutHintBar: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // (단축키, 설명) 쌍
-    // 시안 순서. Quick Entry(⌃⌥Space)는 계획 4에서 넣는다.
-    private let hints: [(key: String, label: String)] = [
-        ("Space", "완료"),
-        ("⌘T", "오늘로"),
-        ("⌘D", "마감"),
-        ("⌘P", "고정"),
-        ("⌘⇧L", "테마 전환"),
-    ]
+    // (단축키, 설명) 쌍을 시안 순서대로 만든다.
+    // Quick Entry 키는 설정 창에서 바꿀 수 있어서 저장된 값을 읽는다. 비어 있으면 그 안내는 뺀다.
+    private var hints: [(key: String, label: String)] {
+        var list: [(key: String, label: String)] = [
+            ("Space", "완료"),
+            ("⌘T", "오늘로"),
+            ("⌘D", "마감"),
+            ("⌘P", "고정"),
+        ]
+        if let quickEntryKey = KeyboardShortcuts.getShortcut(for: .quickEntry)?.description {
+            list.append((quickEntryKey, "Quick Entry"))
+        }
+        list.append(("⌘⇧L", "테마 전환"))
+        list.append(("⌘K", "검색"))
+        return list
+    }
 
     var body: some View {
         HStack(spacing: Metrics.s16) {
