@@ -59,6 +59,7 @@ struct TaskRowView: View {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                 appState.toggleComplete(item, order: order, in: modelContext)
             }
+            appState.requestListFocus()  // 마우스로 완료한 뒤에도 ↑↓가 바로 동작하게
         } label: {
             ZStack {
                 if item.isCompleted {

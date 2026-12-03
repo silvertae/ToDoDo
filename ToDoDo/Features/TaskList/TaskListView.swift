@@ -37,6 +37,9 @@ struct TaskListView: View {
                     }
                 }
                 // 목록이 키 입력을 받을 수 있게 한다. 다른 곳의 글자 칸에 포커스가 있으면 키는 그쪽으로 간다.
+                // 알림이 떠 있는 동안 스크롤 끝에 여백을 둬 마지막 줄을 가리지 않게 한다.
+                .contentMargins(.bottom, appState.undoToast == nil ? 0 : Metrics.s32 + Metrics.s16, for: .scrollContent)
+                .animation(Motion.standard(reduceMotion: reduceMotion), value: appState.undoToast == nil)
                 .focusable()
                 .focused($isListFocused)
                 // 시스템 포커스 링은 그리지 않는다. 선택된 줄의 테두리가 그 역할을 한다.
@@ -49,7 +52,9 @@ struct TaskListView: View {
                 .onKeyPress(.upArrow) {
                     moveSelection(to: KeyboardNavigation.previous(before: appState.selectedItemID, in: order), proxy: proxy)
                 }
-                .onKeyPress(.space) {
+                // phases: .down — 누르고 있어도 반복 입력은 받지 않는다(여러 개가 한꺼번에 완료되지 않게).
+                // ↑↓는 반복을 허용해 누르고 있으면 계속 움직인다.
+                .onKeyPress(.space, phases: .down) { _ in
                     guard let item = selectedItem(in: sections) else { return .ignored }
                     toggleComplete(item, order: order)
                     return .handled
@@ -160,30 +165,26 @@ struct TaskListView: View {
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
     }
 
-    // 줄 오른쪽 클릭 메뉴. keyboardShortcut은 메뉴 오른쪽에 단축키 표시만 그려 준다.
+    // 줄 오른쪽 클릭 메뉴. 단축키는 달지 않는다(메뉴 명령·글자 칸과 겹치지 않게).
     @ViewBuilder
     private func rowMenu(_ item: TodoItem, order: [PersistentIdentifier]) -> some View {
         Button(item.isCompleted ? "완료 취소" : "완료") {
             toggleComplete(item, order: order)
         }
-        .keyboardShortcut(.space, modifiers: [])
         Button("오늘로") {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                 appState.sendToToday(item, in: modelContext)
             }
         }
-        .keyboardShortcut("t", modifiers: .command)
         Button(item.isPinned ? "고정 해제" : "고정") {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                 appState.togglePin(item, in: modelContext)
             }
         }
-        .keyboardShortcut("p", modifiers: .command)
         Divider()
         Button("삭제") {
             delete(item, order: order)
         }
-        .keyboardShortcut(.delete, modifiers: .command)
     }
 
     // MARK: - 되돌리기 알림
