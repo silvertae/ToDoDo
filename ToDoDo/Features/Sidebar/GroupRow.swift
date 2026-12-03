@@ -13,6 +13,7 @@ struct GroupRow: View {
     let onDelete: () -> Void
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsPalette = false
     @State private var draft = ""
     // @FocusState: 입력창에 커서가 있는지. true로 바꾸면 커서가 들어간다.
@@ -74,6 +75,9 @@ struct GroupRow: View {
         Text("\(count)")
             .font(Typography.caption)
             .foregroundStyle(Theme.subtle)
+            // 숫자가 굴러가며 바뀐다 (animation 안에서만 동작)
+            .contentTransition(.numericText())
+            .animation(Motion.standard(reduceMotion: reduceMotion), value: count)
     }
 
     // 끄는 동안 마우스 옆에 보이는 모양

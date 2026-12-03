@@ -141,9 +141,13 @@ struct SidebarView: View {
             }
         }
         // 끌기(.draggable)는 GroupRow 안에서 붙인다 (이름 편집 중에는 끄기 위해).
-        // .dropDestination: 다른 그룹 줄을 이 줄 위에 놓으면 그 자리로 옮긴다.
+        // .dropDestination: 다른 그룹 줄을 이 줄 위에 놓으면 그 자리로 옮기고,
+        // 할 일 줄을 놓으면 그 할 일을 이 그룹으로 옮긴다.
         .dropDestination(for: String.self) { payloads, _ in
             guard let payload = payloads.first else { return false }
+            if ItemDrag.id(from: payload) != nil {
+                return moveItem(payload: payload, onto: group)
+            }
             return moveGroup(payload: payload, onto: group)
         } isTargeted: { targeted in
             if targeted {
@@ -201,6 +205,24 @@ struct SidebarView: View {
             Reorder.move(groups, fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
         }
         save()
+        Haptics.tap()  // 순서가 바뀐 순간
+        return true
+    }
+
+    /// 끌어 온 할 일을 target 그룹으로 옮긴다. 정렬 순서·선택은 그대로. 이미 그 그룹이면 false.
+    private func moveItem(payload: String, onto target: TodoGroup) -> Bool {
+        dropTargetID = nil
+        guard let itemID = ItemDrag.id(from: payload) else { return false }
+        // 식별자로 할 일을 찾는다 (model(for:)는 없는 ID에서 죽을 수 있어 fetch를 쓴다)
+        let descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == itemID })
+        guard let item = try? modelContext.fetch(descriptor).first else { return false }
+        var moved = false
+        withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+            moved = ItemActions.moveToGroup(item, to: target)
+        }
+        guard moved else { return false }
+        save()
+        Haptics.tap()
         return true
     }
 
@@ -257,9 +279,27 @@ struct SidebarView: View {
             appearanceButton(.light, title: "라이트", symbol: "sun.max")
             appearanceButton(.dark, title: "다크", symbol: "moon")
         }
+        // 켜진 배경은 버튼 뒤에 한 장만 깔고, 좌우 위치만 움직인다.
+        .background { appearanceHighlight }
         .padding(Metrics.s4)
         .background(Theme.raise, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusControl).strokeBorder(Theme.line))
+    }
+
+    // 켜진 쪽(라이트/다크)을 보여주는 배경. 위치(offset)만 애니메이션하므로 색이나 아이콘은 움직이지 않는다.
+    private var appearanceHighlight: some View {
+        // GeometryReader: 부모가 정해준 크기를 읽는다. 절반 너비(간격 제외)를 계산하려고 쓴다.
+        GeometryReader { proxy in
+            let half = (proxy.size.width - Metrics.s4) / 2
+            let isLight = colorScheme == .light
+            RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem)
+                .fill(Theme.card)
+                .frame(width: max(half, 0))
+                // animation(_:body:): body 안(위치)의 변화만 애니메이션한다. 첫 렌더에는 변화가 없어 애니메이션도 없다.
+                .animation(Motion.standard(reduceMotion: reduceMotion)) { content in
+                    content.offset(x: isLight ? 0 : half + Metrics.s4)
+                }
+        }
     }
 
     private func appearanceButton(_ mode: AppearanceMode, title: String, symbol: String) -> some View {
@@ -275,8 +315,6 @@ struct SidebarView: View {
             .foregroundStyle(isOn ? Theme.ink : Theme.subtle)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Metrics.s8)
-            .background(isOn ? Theme.card : Color.clear,
-                        in: RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem))
             .contentShape(Rectangle())  // 빈 곳을 눌러도 버튼이 반응하게
         }
         .buttonStyle(.plain)
@@ -299,6 +337,8 @@ private struct SidebarRow<Leading: View>: View {
     @ViewBuilder let leading: (Bool) -> Leading
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: Metrics.s8) {
@@ -312,6 +352,9 @@ private struct SidebarRow<Leading: View>: View {
                     Text("\(count)")
                         .font(Typography.caption)
                         .foregroundStyle(Theme.subtle)
+                        // 숫자가 굴러가며 바뀐다 (animation 안에서만 동작)
+                        .contentTransition(.numericText())
+                        .animation(Motion.standard(reduceMotion: reduceMotion), value: count)
                 }
             }
             .padding(.horizontal, Metrics.s8)

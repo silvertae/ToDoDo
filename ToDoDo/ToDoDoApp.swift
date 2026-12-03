@@ -23,7 +23,8 @@ struct ToDoDoApp: App {
     }
 }
 
-/// 이 계획 범위의 단축키: ⌘N 새 할 일, ⌘1~⌘4 자동 목록, ⌘⇧L 외관 전환.
+/// 단축키: ⌘N 새 할 일, ⌘1~⌘4 자동 목록, ⌘⇧L 외관 전환,
+/// "할 일" 메뉴의 ⌘T 오늘로·⌘D 마감 정하기·⌘P 고정·⌘⇧M 그룹 이동.
 struct ShellCommands: Commands {
     // @FocusedValue: 지금 앞에 있는 창의 RootView가 건넨 동작을 받는다. 창이 없으면 nil.
     @FocusedValue(\.shellActions) private var actions
@@ -49,5 +50,26 @@ struct ShellCommands: Commands {
                 .disabled(actions == nil)
             Divider()
         }
+        // 기본 "페이지 설정…(⌘⇧P)"·"프린트…(⌘P)"를 비운다. ⌘P를 고정에 쓰기 때문.
+        // (⌘T "서체 보기"는 TextFormattingCommands를 넣어야 생기는 항목이라 이 앱에는 없어 그대로 둔다.)
+        CommandGroup(replacing: .printItem) {}
+        // CommandMenu: 메뉴 막대에 새 메뉴("할 일")를 하나 더 만든다.
+        CommandMenu("할 일") {
+            Button("오늘로") { actions?.sendToToday() }
+                .keyboardShortcut("t")
+                .disabled(!hasSelection)
+            Button("마감 정하기") { actions?.editDeadline() }
+                .keyboardShortcut("d")
+                .disabled(!hasSelection)
+            Button(actions?.isPinned == true ? "고정 해제" : "고정") { actions?.togglePin() }
+                .keyboardShortcut("p")
+                .disabled(!hasSelection)
+            Button("그룹 이동") { actions?.moveToGroup() }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(!hasSelection)
+        }
     }
+
+    /// 창이 없거나 선택된 할 일이 없으면 false
+    private var hasSelection: Bool { actions?.hasSelection ?? false }
 }

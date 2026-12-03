@@ -16,6 +16,8 @@ enum SidebarSelection: Hashable {
 final class AppState {
     var sidebar: SidebarSelection = .smart(.today)
     var selectedItemID: PersistentIdentifier?
+    /// 방금 만든 할 일의 ID. 상세 화면이 이 ID와 같은 할 일을 열 때만 제목 입력 칸을 연다 (한 번 쓰면 비운다).
+    var titleEditRequestID: PersistentIdentifier?
     var today: Date
     /// 테스트에서는 서울 시간대 달력을 넣는다.
     var calendar: Calendar = .current
@@ -29,6 +31,30 @@ final class AppState {
         if !calendar.isDate(now, inSameDayAs: today) {
             today = now
         }
+    }
+
+    /// 화면 아래에 띄우는 "되돌리기" 알림의 내용.
+    /// enum의 case에 값을 붙일 수 있다(연관값). JS의 { type: "completed", itemID, stamp } 같은 꼴.
+    enum UndoToast: Equatable {
+        case completed(itemID: PersistentIdentifier, stamp: Date)
+        case deleted(ItemSnapshot)
+    }
+
+    /// 상세 패널에서 열려 있는 팝오버. (작업 4가 열고 닫는다.)
+    enum DetailPopover {
+        case deadline, group
+    }
+
+    var undoToast: UndoToast?
+    /// 알림을 새로 띄울 때마다 1씩 늘린다. 같은 내용의 알림이 연달아 떠도
+    /// 화면이 "새 알림"으로 알아보고 5초 타이머를 다시 시작하게 하는 번호다.
+    var undoToastSerial: Int = 0
+    /// 값이 바뀌면 목록이 키보드 포커스를 가져간다. 숫자 자체는 의미 없고 "바뀌었다"는 신호다.
+    var listFocusRequest: Int = 0
+    var detailPopover: DetailPopover?
+
+    func requestListFocus() {
+        listFocusRequest &+= 1  // &+=: 넘쳐도 멈추지 않고 돌아가는 덧셈
     }
 
     var rules: ListRules { ListRules(today: today, calendar: calendar) }
@@ -92,6 +118,84 @@ final class AppState {
             assertionFailure("저장 실패: \(error)")  // 디버그 빌드에서만 멈춘다
         }
         selectedItemID = item.persistentModelID
+        titleEditRequestID = item.persistentModelID
         return item
+    }
+
+    // MARK: - 완료·삭제·되돌리기
+
+    /// 완료를 토글하고 저장한다. order: 지금 목록에 보이는 순서(다음 선택 계산용).
+    /// 완료하든 완료 취소하든(Logbook) 그 줄은 목록에서 빠지므로, 선택돼 있었으면 옆 줄로 옮긴다.
+    func toggleComplete(_ item: TodoItem, order: [PersistentIdentifier], in context: ModelContext) {
+        let id = item.persistentModelID
+        if selectedItemID == id {
+            selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
+        }
+        let stamp = ItemActions.toggleComplete(item, now: Date())
+        save(context)
+        if let stamp {
+            undoToast = .completed(itemID: id, stamp: stamp)
+            undoToastSerial &+= 1
+        } else {
+            // 완료를 취소했으면 이전 완료 알림은 더 이상 맞지 않으므로 닫는다.
+            undoToast = nil
+        }
+    }
+
+    /// 선택을 옆 줄로 옮긴 뒤 할 일을 지우고, 되돌리기 알림을 띄운다.
+    /// groups: 다른 동작들과 모양을 맞추려고 받는다(되살릴 때는 undo가 받은 목록을 쓴다).
+    func delete(_ item: TodoItem, order: [PersistentIdentifier], groups: [TodoGroup], in context: ModelContext) {
+        let id = item.persistentModelID
+        if selectedItemID == id {
+            selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
+        }
+        let snapshot = ItemDeletion.delete(item, in: context)
+        undoToast = .deleted(snapshot)
+        undoToastSerial &+= 1
+    }
+
+    /// 마지막 완료·삭제를 되돌리고 알림을 닫는다.
+    func undo(groups: [TodoGroup], in context: ModelContext) {
+        // switch로 enum의 연관값을 꺼낸다 (case .completed(let a, let b)).
+        switch undoToast {
+        case .completed(let itemID, let stamp):
+            if let item = findItem(itemID, in: context) {
+                ItemActions.undoComplete(item, stamp: stamp)
+                save(context)
+                // 실제로 되돌려졌을 때만 그 할 일을 다시 선택한다 (삭제 되돌리기와 같게).
+                if item.completedAt == nil { selectedItemID = itemID }
+            }
+        case .deleted(let snapshot):
+            let item = ItemDeletion.restore(snapshot, groups: groups, in: context)  // 안에서 저장까지 한다
+            selectedItemID = item.persistentModelID
+        case nil:
+            break
+        }
+        undoToast = nil
+    }
+
+    func sendToToday(_ item: TodoItem, in context: ModelContext) {
+        ItemActions.sendToToday(item, today: today, calendar: calendar)
+        save(context)
+    }
+
+    func togglePin(_ item: TodoItem, in context: ModelContext) {
+        ItemActions.togglePin(item)
+        save(context)
+    }
+
+    /// ID로 할 일을 찾는다. model(for:)는 지워진 객체를 돌려줄 수 있어 fetch로 찾는다.
+    private func findItem(_ id: PersistentIdentifier, in context: ModelContext) -> TodoItem? {
+        var descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == id })
+        descriptor.fetchLimit = 1
+        return (try? context.fetch(descriptor))?.first
+    }
+
+    private func save(_ context: ModelContext) {
+        do {
+            try context.save()
+        } catch {
+            assertionFailure("저장 실패: \(error)")  // 디버그 빌드에서만 멈춘다
+        }
     }
 }

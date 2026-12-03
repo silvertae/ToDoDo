@@ -39,6 +39,8 @@ private struct DetailContent: View {
     @FocusState private var titleFocused: Bool
     /// 제목을 입력 칸(TextField)으로 보여 줄지. false면 글자(Text)로 보여 주고, 누르면 편집 시작.
     @State private var isEditingTitle = false
+    /// "언제 할지" 팝오버가 열렸는지. 메뉴 단축키가 없어 이 화면 안에서만 기억한다.
+    @State private var isWhenPopoverOpen = false
 
     var body: some View {
         ScrollView {
@@ -59,11 +61,18 @@ private struct DetailContent: View {
         .onChange(of: item.group) { _, _ in save() }
         .onChange(of: item.whenDate) { _, _ in save() }
         .onChange(of: item.deadline) { _, _ in save() }
+        .onDisappear {
+            // 다른 할 일로 바뀌거나 지워져 이 화면이 사라지면, 열려 있던 팝오버 표시를 지운다
+            // (남겨 두면 다음 할 일의 상세에서 팝오버가 저절로 열린다).
+            if appState.detailPopover != nil { appState.detailPopover = nil }
+        }
         .onAppear {
             // 방금 만든(제목이 빈) 할 일만 바로 제목 입력 칸을 연다.
             // 기존 할 일은 글자로만 보여 줘서, 창이 열릴 때 제목이 자동으로
             // 포커스·전체 선택되는 일(macOS가 첫 입력 칸에 포커스를 줌)을 막는다.
-            isEditingTitle = item.title.isEmpty
+            // ⌘N·새 할 일 버튼으로 막 만든 할 일일 때만 연다 (예전 제목 없는 할 일은 목록 포커스 유지).
+            isEditingTitle = (appState.titleEditRequestID == item.persistentModelID)
+            appState.titleEditRequestID = nil  // 한 번 쓰면 비워서 다시 선택해도 열리지 않게 한다
         }
     }
 
@@ -75,9 +84,43 @@ private struct DetailContent: View {
         }
     }
 
+    /// 팝오버 하나(마감·그룹)의 열림을 appState.detailPopover와 잇는다. ⌘D·⌘⇧M 메뉴가 이 값을 바꾼다.
+    /// Binding(get:set:): 읽을 때·쓸 때 실행할 코드를 직접 정한 연결.
+    /// 닫히면(false) nil로 되돌리기만 한다. 목록 포커스는 팝오버 안에서 직접 닫을 때만 가져간다(onDone).
+    /// (바깥을 눌러 닫힌 경우 메모·태그 같은 입력칸의 포커스를 빼앗으면 안 되기 때문)
+    private func popoverBinding(_ kind: AppState.DetailPopover) -> Binding<Bool> {
+        Binding(
+            get: { appState.detailPopover == kind },
+            set: { isOpen in
+                if isOpen {
+                    appState.detailPopover = kind
+                } else if appState.detailPopover == kind {
+                    appState.detailPopover = nil
+                }
+            }
+        )
+    }
+
+    /// "언제 할지" 팝오버 열림. 포커스 복귀는 마감·그룹 팝오버처럼 onDone에서만 한다.
+    private var whenPopoverBinding: Binding<Bool> {
+        Binding(
+            get: { isWhenPopoverOpen },
+            set: { isOpen in isWhenPopoverOpen = isOpen }
+        )
+    }
+
+    /// 제목 편집을 끝내고 목록으로 키보드 포커스를 돌려준다 (↩ 또는 Esc).
+    /// 그러면 바로 ↑↓·Space로 목록을 다룰 수 있다.
+    private func finishTitleEditing() {
+        titleFocused = false
+        isEditingTitle = false
+        appState.requestListFocus()
+    }
+
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: Metrics.s8) {
-            GroupPickerButton(group: $item.group, groups: groups)
+            GroupPickerButton(group: $item.group, groups: groups, isPresented: popoverBinding(.group),
+                              onDone: { appState.requestListFocus() })
             if isEditingTitle {
                 // axis: .vertical — 긴 제목은 여러 줄로 늘어난다
                 TextField("제목 없음", text: $item.title, axis: .vertical)
@@ -87,7 +130,9 @@ private struct DetailContent: View {
                     .foregroundStyle(Theme.ink)
                     .focused($titleFocused)
                     .onAppear { titleFocused = true }
-                    .onSubmit { titleFocused = false }
+                    .onSubmit { finishTitleEditing() }
+                    // .onExitCommand: 입력 중 Esc. ↩와 같이 편집을 끝낸다.
+                    .onExitCommand { finishTitleEditing() }
                     // 포커스가 빠지면 다시 글자로 보여 준다
                     .onChange(of: titleFocused) { _, focused in
                         if !focused { isEditingTitle = false }
@@ -110,14 +155,18 @@ private struct DetailContent: View {
                 DateFieldButton(
                     title: "언제 할지", date: $item.whenDate,
                     today: appState.today, calendar: appState.calendar,
-                    display: appState.dueText.detailWhen
+                    display: appState.dueText.detailWhen,
+                    isPresented: whenPopoverBinding,
+                    onDone: { appState.requestListFocus() }
                 )
             }
             field("마감") {
                 DateFieldButton(
                     title: "마감", date: $item.deadline,
                     today: appState.today, calendar: appState.calendar,
-                    display: appState.dueText.detailDeadline
+                    display: appState.dueText.detailDeadline,
+                    isPresented: popoverBinding(.deadline),
+                    onDone: { appState.requestListFocus() }
                 )
                 .fontWeight(item.deadline == nil ? .regular : .medium)
             }

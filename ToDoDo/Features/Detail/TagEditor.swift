@@ -15,6 +15,8 @@ struct TagEditor: View {
         FlowLayout(spacing: Metrics.s4) {
             ForEach(item.sortedTags) { tag in
                 TagChip(name: tag.name) { remove(tag) }
+                    // 새 칩은 살짝 커지며 나타난다. 동작 줄이기에서는 opacity만.
+                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9)))
             }
             TextField("태그 추가", text: $draft)
                 .textFieldStyle(.plain)

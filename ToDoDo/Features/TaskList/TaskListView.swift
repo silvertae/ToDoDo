@@ -10,34 +10,72 @@ struct TaskListView: View {
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
     @Query private var tags: [TodoTag]
 
-    /// 카드 안의 한 구역. title이 nil이면 구역 라벨 없이 줄만 그린다.
-    private struct ListSection: Identifiable {
-        let id: String
-        let title: String?
-        let items: [TodoItem]
-    }
+    /// 목록이 키보드 포커스를 가졌는지. @FocusState: 포커스를 읽고 바꿀 수 있는 상태.
+    @FocusState private var isListFocused: Bool
 
     var body: some View {
+        // 구역은 화면을 그릴 때 한 번만 계산해 줄·키·메뉴가 같은 순서를 함께 쓴다.
+        let sections = TaskListSections.make(
+            selection: appState.sidebar, items: items, groups: groups, tags: tags,
+            rules: appState.rules, dueText: appState.dueText)
+        let order = TaskListSections.visibleOrder(sections)
         VStack(alignment: .leading, spacing: 0) {
             header
-            ScrollView {
-                let sections = makeSections()
-                if sections.allSatisfy(\.items.isEmpty) {
-                    Text("할 일이 없습니다")
-                        .font(Typography.sidebarItem)
-                        .foregroundStyle(Theme.subtle)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, Metrics.s32)
-                } else {
-                    card(sections)
-                        .padding(.horizontal, Metrics.s24)
-                        .padding(.bottom, Metrics.s16)
+            // ScrollViewReader: 안쪽 뷰의 id로 scrollTo(id)를 부를 수 있게 해 준다.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if order.isEmpty {
+                        Text("할 일이 없습니다")
+                            .font(Typography.sidebarItem)
+                            .foregroundStyle(Theme.subtle)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, Metrics.s32)
+                    } else {
+                        card(sections, order: order)
+                            .padding(.horizontal, Metrics.s24)
+                            .padding(.bottom, Metrics.s16)
+                    }
                 }
+                // 목록이 키 입력을 받을 수 있게 한다. 다른 곳의 글자 칸에 포커스가 있으면 키는 그쪽으로 간다.
+                // 알림이 떠 있는 동안 스크롤 끝에 여백을 둬 마지막 줄을 가리지 않게 한다.
+                .contentMargins(.bottom, appState.undoToast == nil ? 0 : Metrics.s32 + Metrics.s16, for: .scrollContent)
+                .animation(Motion.standard(reduceMotion: reduceMotion), value: appState.undoToast == nil)
+                .focusable()
+                .focused($isListFocused)
+                // 시스템 포커스 링은 그리지 않는다. 선택된 줄의 테두리가 그 역할을 한다.
+                .focusEffectDisabled()
+                // onKeyPress: 포커스가 이 뷰(또는 안쪽)에 있을 때만 불린다.
+                // .handled는 키를 여기서 소비, .ignored는 다른 곳(메뉴 단축키 등)으로 넘긴다.
+                .onKeyPress(.downArrow) {
+                    moveSelection(to: KeyboardNavigation.next(after: appState.selectedItemID, in: order), proxy: proxy)
+                }
+                .onKeyPress(.upArrow) {
+                    moveSelection(to: KeyboardNavigation.previous(before: appState.selectedItemID, in: order), proxy: proxy)
+                }
+                // phases: .down — 누르고 있어도 반복 입력은 받지 않는다(여러 개가 한꺼번에 완료되지 않게).
+                // ↑↓는 반복을 허용해 누르고 있으면 계속 움직인다.
+                .onKeyPress(.space, phases: .down) { _ in
+                    guard let item = selectedItem(in: sections) else { return .ignored }
+                    toggleComplete(item, order: order)
+                    return .handled
+                }
+                // macOS의 Delete(⌫) 키는 KeyEquivalent.delete다. ⌘와 함께 눌렸을 때만 지운다.
+                .onKeyPress(.delete, phases: .down) { press in
+                    guard press.modifiers.contains(.command),
+                          let item = selectedItem(in: sections) else { return .ignored }
+                    delete(item, order: order)
+                    return .handled
+                }
+                .overlay(alignment: .bottom) { undoToast }
             }
             ShortcutHintBar(completedToday: completedTodayCount)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        // 다른 화면(사이드바·상세 등)이 목록 포커스를 요청하면 가져온다.
+        .onChange(of: appState.listFocusRequest) {
+            isListFocused = true
+        }
     }
 
     // MARK: - 머리글
@@ -98,7 +136,7 @@ struct TaskListView: View {
 
     // MARK: - 카드
 
-    private func card(_ sections: [ListSection]) -> some View {
+    private func card(_ sections: [TaskListSection], order: [PersistentIdentifier]) -> some View {
         // LazyVStack: 화면에 보이는 줄만 만든다 (할 일이 많아도 빠르게)
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(sections.filter { !$0.items.isEmpty }) { section in
@@ -112,7 +150,13 @@ struct TaskListView: View {
                         .padding(.bottom, Metrics.s4)
                 }
                 ForEach(section.items) { item in
-                    TaskRowView(item: item, isSelected: appState.selectedItemID == item.persistentModelID)
+                    TaskRowView(item: item,
+                                isSelected: appState.selectedItemID == item.persistentModelID,
+                                order: order)
+                        .id(item.persistentModelID)  // scrollTo가 찾을 이름표
+                        .contextMenu { rowMenu(item, order: order) }
+                        // 줄이 빠질 때(완료 등)는 서서히 사라진다. 높이 변화는 withAnimation이 맡는다.
+                        .transition(.opacity)
                     Rectangle().fill(Theme.line).frame(height: 1)  // 줄 사이 구분선
                 }
             }
@@ -123,33 +167,96 @@ struct TaskListView: View {
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
     }
 
-    /// 지금 사이드바 선택에 맞는 구역들
-    private func makeSections() -> [ListSection] {
-        let rules = appState.rules
-        switch appState.sidebar {
-        case .smart(.today):
-            let all = rules.items(for: .today, from: items)
-            return [
-                ListSection(id: "pinned", title: "고정됨", items: all.filter(\.isPinned)),
-                ListSection(id: "today", title: "오늘 할 일", items: all.filter { !$0.isPinned }),
-            ]
-        case .smart(.upcoming):
-            return rules.upcomingSections(from: items).map { section in
-                ListSection(id: "\(section.day.timeIntervalSince1970)",
-                        title: appState.dueText.detailWhen(section.day),
-                        items: section.items)
+    // 줄 오른쪽 클릭 메뉴. 단축키는 달지 않는다(메뉴 명령·글자 칸과 겹치지 않게).
+    @ViewBuilder
+    private func rowMenu(_ item: TodoItem, order: [PersistentIdentifier]) -> some View {
+        Button(item.isCompleted ? "완료 취소" : "완료") {
+            toggleComplete(item, order: order)
+        }
+        Button("오늘로") {
+            withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                appState.sendToToday(item, in: modelContext)
             }
-        case .smart(let list):
-            return [ListSection(id: list.rawValue, title: nil, items: rules.items(for: list, from: items))]
-        case .group(let id):
-            let group = groups.first { $0.persistentModelID == id }
-            // 그룹을 못 찾으면(지워진 경우) 빈 목록
-            return [ListSection(id: "group", title: nil, items: group.map { rules.items(in: $0, from: items) } ?? [])]
-        case .unclassified:
-            return [ListSection(id: "unclassified", title: nil, items: rules.items(in: nil, from: items))]
-        case .tag(let id):
-            let tag = tags.first { $0.persistentModelID == id }
-            return [ListSection(id: "tag", title: nil, items: tag.map { rules.items(tagged: $0, from: items) } ?? [])]
+        }
+        Button(item.isPinned ? "고정 해제" : "고정") {
+            withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                appState.togglePin(item, in: modelContext)
+            }
+        }
+        Divider()
+        Button("삭제") {
+            delete(item, order: order)
+        }
+    }
+
+    // MARK: - 되돌리기 알림
+
+    private var undoToast: some View {
+        // 늘 있는 바깥 ZStack에 animation을 달아야 알림이 사라질 때도 움직임이 적용된다.
+        ZStack {
+            if let toast = appState.undoToast {
+                let serial = appState.undoToastSerial
+                UndoToastView(message: toastMessage(toast)) {
+                    withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                        appState.undo(groups: groups, in: modelContext)
+                    }
+                }
+                // 번호가 바뀌면 다른 뷰로 본다 → 같은 내용이 연달아 떠도 새로 등장하고 타이머도 새로 시작한다.
+                .id(serial)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+                // task(id:): 뷰가 보일 때 시작하고 id가 바뀌거나 뷰가 사라지면 취소되는 비동기 작업
+                .task(id: serial) {
+                    try? await Task.sleep(for: .seconds(5))
+                    // 그사이 새 알림이 떴으면(번호가 바뀌었으면) 건드리지 않는다
+                    if appState.undoToastSerial == serial {
+                        appState.undoToast = nil
+                    }
+                }
+                .padding(.bottom, Metrics.s16)
+            }
+        }
+        // 알림이 뜨고 사라질 때(값 변화)와 같은 알림이 다시 뜰 때(번호 변화) 모두 움직임을 준다.
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: appState.undoToast)
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: appState.undoToastSerial)
+    }
+
+    private func toastMessage(_ toast: AppState.UndoToast) -> String {
+        switch toast {
+        case .completed: return "완료함"
+        case .deleted: return "삭제함"
+        }
+    }
+
+    // MARK: - 키·메뉴 동작
+
+    /// 새 줄을 선택하고 그 줄이 보이도록 스크롤한다. 목록이 비어 있으면 키를 넘긴다.
+    private func moveSelection(to id: PersistentIdentifier?, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard let id else { return .ignored }
+        appState.selectedItemID = id
+        withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+            proxy.scrollTo(id)  // anchor 없이: 이미 보이면 그대로, 안 보이면 최소한만 스크롤
+        }
+        return .handled
+    }
+
+    private func selectedItem(in sections: [TaskListSection]) -> TodoItem? {
+        guard let id = appState.selectedItemID else { return nil }
+        for section in sections {
+            if let item = section.items.first(where: { $0.persistentModelID == id }) { return item }
+        }
+        return nil
+    }
+
+    private func toggleComplete(_ item: TodoItem, order: [PersistentIdentifier]) {
+        withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+            appState.toggleComplete(item, order: order, in: modelContext)
+        }
+        if item.isCompleted { Haptics.tap() }  // Space·메뉴로 완료가 된 순간에만
+    }
+
+    private func delete(_ item: TodoItem, order: [PersistentIdentifier]) {
+        withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+            appState.delete(item, order: order, groups: groups, in: modelContext)
         }
     }
 

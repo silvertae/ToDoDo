@@ -20,6 +20,9 @@ struct SubtaskEditor: View {
         let progress = item.subtaskProgress
         VStack(alignment: .leading, spacing: Metrics.s8) {
             SectionLabel(text: list.isEmpty ? "하위 할 일" : "하위 할 일 · \(progress.done)/\(progress.total)")
+                // 진행률 숫자가 굴러가며 바뀐다 (animation 안에서만 동작)
+                .contentTransition(.numericText())
+                .animation(Motion.standard(reduceMotion: reduceMotion), value: progress.done)
             ForEach(list) { sub in
                 row(sub, in: list)
             }
@@ -113,6 +116,7 @@ struct SubtaskEditor: View {
             Reorder.move(list, fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
         }
         save()
+        Haptics.tap()  // 순서가 바뀐 순간
         return true
     }
 

@@ -6,7 +6,10 @@ struct TaskRowView: View {
     let item: TodoItem
     /// 부모가 계산해 넘긴다 (줄이 selectedItemID를 직접 읽으면 클릭마다 모든 줄이 다시 그려진다)
     let isSelected: Bool
+    /// 지금 목록에 보이는 줄 순서. 완료로 줄이 빠질 때 다음 선택을 고르는 데 쓴다.
+    let order: [PersistentIdentifier]
     @Environment(AppState.self) private var appState
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -26,6 +29,10 @@ struct TaskRowView: View {
                 Text("\(progress.done)/\(progress.total)")
                     .font(Typography.mono)
                     .foregroundStyle(Theme.subtle)
+                    // contentTransition(.numericText()): 숫자가 바뀔 때 자리에서 굴러가듯 바뀐다.
+                    // 애니메이션 안에서만 보이므로 값(done)이 바뀔 때 animation을 함께 건다.
+                    .contentTransition(.numericText())
+                    .animation(Motion.standard(reduceMotion: reduceMotion), value: progress.done)
             }
             if let deadline = item.deadline {
                 let imminent = appState.dueText.isImminent(deadline)
@@ -46,19 +53,39 @@ struct TaskRowView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             appState.selectedItemID = item.persistentModelID
+            appState.requestListFocus()  // 클릭한 뒤 바로 ↑↓·Space를 쓸 수 있게 목록에 포커스
         }
+        // .draggable: 이 줄을 사이드바 그룹 위로 끌 수 있게 한다. 건네는 값은 할 일 식별자 문자열.
+        .draggable(ItemDrag.payload(for: item)) { dragPreview }
     }
 
-    // 체크 원: 누르면 완료(완료된 할 일은 다시 미완료로)
+    // 끄는 동안 마우스 옆에 보이는 모양 (그룹 줄 끌기 미리보기와 같은 칩)
+    private var dragPreview: some View {
+        Text(item.displayTitle)
+            .font(Typography.sidebarItem)
+            .foregroundStyle(Theme.ink)
+            .lineLimit(1)
+            .padding(Metrics.s8)
+            .background(Theme.sel, in: RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem))
+    }
+
+    // 체크 원: 누르면 완료(완료된 할 일은 다시 미완료로). Space·메뉴와 같은 길(되돌리기 알림·선택 이동)을 쓴다.
     private var checkCircle: some View {
         Button {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-                item.completedAt = item.isCompleted ? nil : Date()
+                appState.toggleComplete(item, order: order, in: modelContext)
             }
+            if item.isCompleted { Haptics.tap() }  // 완료가 된 순간에만(되돌릴 때는 없음)
+            appState.requestListFocus()  // 마우스로 완료한 뒤에도 ↑↓가 바로 동작하게
         } label: {
             ZStack {
                 if item.isCompleted {
                     Circle().fill(Theme.accent)
+                    // 체크 표시: 동작 줄이기에서는 크기 변화 없이 opacity만
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Theme.onAccent)
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.8)))
                 } else {
                     Circle().strokeBorder(Theme.subtle, lineWidth: 1.5)
                 }
@@ -100,7 +127,8 @@ struct TaskRowView: View {
     let container = PreviewData.makeContainer()
     let items = (try? container.mainContext.fetch(FetchDescriptor<TodoItem>())) ?? []
     VStack(spacing: 0) {
-        ForEach(items) { TaskRowView(item: $0, isSelected: false) }
+        let order = items.map(\.persistentModelID)
+        ForEach(items) { TaskRowView(item: $0, isSelected: false, order: order) }
     }
     .environment(PreviewData.sampleState(in: container))
     .modelContainer(container)
