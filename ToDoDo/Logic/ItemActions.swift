@@ -27,6 +27,14 @@ enum ItemActions {
         item.whenDate = QuickDate.today.date(today: today, calendar: calendar)
     }
 
+    /// 할 일을 다른 그룹(nil = 미분류)으로 옮긴다. 이미 그 그룹이면 아무것도 바꾸지 않고 false.
+    static func moveToGroup(_ item: TodoItem, to group: TodoGroup?) -> Bool {
+        // === : 같은 객체인지 비교 (둘 다 nil이어도 같은 것으로 본다)
+        if item.group === group { return false }
+        item.group = group
+        return true
+    }
+
     static func togglePin(_ item: TodoItem) {
         item.isPinned.toggle()
     }
