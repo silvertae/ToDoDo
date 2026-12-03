@@ -158,4 +158,105 @@ struct AppStateTests {
         try context.save()
         #expect(state.selectedItemID == item.persistentModelID)
     }
+
+    // MARK: - 완료·삭제 되돌리기
+
+    /// a, b, c 세 할 일을 만들어 저장하고 돌려준다.
+    private func makeThree(in context: ModelContext) throws -> [TodoItem] {
+        let items = ["a", "b", "c"].map { title -> TodoItem in
+            let item = TodoItem()
+            item.title = title
+            context.insert(item)
+            return item
+        }
+        try context.save()
+        return items
+    }
+
+    @Test func 완료하면_되돌리기_알림과_다음_선택() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let order = items.map(\.persistentModelID)
+        let state = makeState()
+        state.selectedItemID = items[1].persistentModelID
+        state.toggleComplete(items[1], order: order, in: context)
+        let stamp = try #require(items[1].completedAt)
+        #expect(state.selectedItemID == items[2].persistentModelID)
+        #expect(state.undoToast == .completed(itemID: items[1].persistentModelID, stamp: stamp))
+    }
+
+    @Test func 마지막_줄을_완료하면_이전_줄이_선택된다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let state = makeState()
+        state.selectedItemID = items[2].persistentModelID
+        state.toggleComplete(items[2], order: items.map(\.persistentModelID), in: context)
+        #expect(state.selectedItemID == items[1].persistentModelID)
+    }
+
+    @Test func 선택되지_않은_줄을_완료하면_선택은_그대로() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let state = makeState()
+        state.selectedItemID = items[0].persistentModelID
+        state.toggleComplete(items[1], order: items.map(\.persistentModelID), in: context)
+        #expect(state.selectedItemID == items[0].persistentModelID)
+    }
+
+    @Test func 되돌리기는_완료를_취소한다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let state = makeState()
+        state.toggleComplete(items[1], order: items.map(\.persistentModelID), in: context)
+        #expect(items[1].completedAt != nil)
+        state.undo(groups: [], in: context)
+        #expect(items[1].completedAt == nil)
+        #expect(state.undoToast == nil)
+        #expect(!context.hasChanges)
+    }
+
+    @Test func 삭제를_되돌리면_새_할_일이_선택된다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let state = makeState()
+        state.selectedItemID = items[1].persistentModelID
+        state.delete(items[1], order: items.map(\.persistentModelID), groups: [], in: context)
+        #expect(state.selectedItemID == items[2].persistentModelID)
+        guard case .deleted = state.undoToast else {
+            Issue.record("삭제 알림이 없다")
+            return
+        }
+        state.undo(groups: [], in: context)
+        let id = try #require(state.selectedItemID)
+        let all = try context.fetch(FetchDescriptor<TodoItem>())
+        let restored = try #require(all.first { $0.persistentModelID == id })
+        #expect(restored.title == "b")
+        #expect(all.count == 3)
+        #expect(state.undoToast == nil)
+    }
+
+    @Test func 오늘로_보내기와_고정은_저장된다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let state = makeState()
+        state.sendToToday(items[0], in: context)
+        #expect(!context.hasChanges)
+        state.togglePin(items[0], in: context)
+        #expect(!context.hasChanges)
+        #expect(items[0].whenDate == testCalendar.startOfDay(for: state.today))
+        #expect(items[0].isPinned)
+    }
+
+    @Test func 목록_포커스_요청은_값을_바꾼다() {
+        let state = makeState()
+        let before = state.listFocusRequest
+        state.requestListFocus()
+        #expect(state.listFocusRequest != before)
+    }
 }
