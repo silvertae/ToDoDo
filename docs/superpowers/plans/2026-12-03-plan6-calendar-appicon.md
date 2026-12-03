@@ -151,3 +151,5 @@
   - Quick Entry에서도 같은 달력이 열린다.
   - 라이트·다크 모드, 동작 줄이기 켰을 때.
 - [ ] **Step 3: 병합** — main에 병합하고 GitHub에 푸시한다.
+
+**검증 기록 (2026-12-03, `93eb374`)** — `MonthGridTests` 통과. Xcode MCP 다크·라이트 프리뷰에서 달력의 선택·오늘·커서 표시를 확인했다. Debug 번들에서 `AppIcon.icns`, `Assets.car`의 앱 아이콘, `Info.plist`의 `AppIcon` 지정을 확인했다. Release DMG에도 앱 아이콘 리소스가 들어 있다. 실제 조작과 Dock·Finder·정보 창의 아이콘 표시는 수동 검증 항목에 포함된다.

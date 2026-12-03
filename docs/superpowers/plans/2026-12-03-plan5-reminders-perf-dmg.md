@@ -139,7 +139,7 @@
   - 권한 상태: `@State private var notificationsDenied = false`. `.task { notificationsDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied }`. 참이면 `Text("알림이 꺼져 있습니다.")`(caption·subtle)와 `Button("시스템 설정 열기")` — `openURL(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)` (`@Environment(\.openURL)`).
 - [ ] **Step 2: 빌드와 테스트** — 테스트 명령. Expected: 전체 통과.
 - [ ] **Step 3: 커밋** — `git add ToDoDo/Features/Settings/SettingsView.swift && git commit -m "feat: 설정에 마감 알림 시각 추가"`
-- [ ] **Step 4 (컨트롤러, 병합 후)**: Xcode MCP로 `SettingsView` 프리뷰 "다크"·"라이트"를 렌더링해 알림 구역이 다른 구역과 같은 모양인지 확인한다(워크스페이스 `windowtab-…` 쪽 사용).
+- [x] **Step 4 (컨트롤러, 병합 후)**: Xcode MCP로 `SettingsView` 다크·라이트 프리뷰를 렌더링했다. 마감 알림 섹션의 기본 시각 09:00 표시와 정렬을 확인했다.
 
 ### Task 4: 1,000개 성능 점검
 
@@ -177,6 +177,8 @@
   - ⌘1~⌘4, 그룹 전환이 기다림 없이 바뀜. ⌘K에 한 글자씩 칠 때 결과가 바로 바뀜. ↑↓·Space 반응.
   - 목표를 못 맞추면 `xctrace` Time Profiler로 원인을 찾고 수정 작업을 따로 낸다. 먼저 의심할 곳: `SearchMatcher.items`의 정렬 비교마다 `inTitle`을 다시 계산하는 것(한 번만 계산해 두기), `SearchPalette`에서 `results`가 한 화면에 두 번 계산되는 것, `TaskListSections.make` 안의 반복 필터.
 
+**검증 기록 (2026-12-03, `93eb374`)** — `SampleDataTests`와 `PerformanceTests` 5개 통과. 할 일 1,000개에서 검색, 오늘·다가오는 일 목록 생성, 마감 알림 계획이 각각 100ms 기준을 충족했다. 별도 번들 ID의 Debug 앱을 샘플 모드로 실행해 샘플 저장소에 1,000개가 생성된 것을 확인했다. 같은 환경에서 `⌘N`으로 새 할 일을 만들고 한글 제목을 저장했다. 앱 시작 후 입력 가능 시점과 화면 반응성은 측정하지 않았다.
+
 ### Task 5: .dmg 만들기 스크립트
 
 **Files:**
@@ -191,7 +193,7 @@
   3. Xcode의 "Copy App"과 같은 일: `build/Release/ToDoDo.xcarchive/Products/Applications/ToDoDo.app`을 비운 `build/dmg-staging/`에 복사하고, 같은 폴더에 `/Applications` 바로가기(`ln -s /Applications`)를 둔다.
   4. `mkdir -p dist && hdiutil create -volname ToDoDo -srcfolder build/dmg-staging -ov -format UDZO "dist/ToDoDo-$VERSION.dmg"`.
   5. 마지막에 만든 파일 경로와 "처음 열 때 그래도 열기" 안내를 출력한다.
-- [ ] **Step 2: 실행 확인** — `scripts/make-dmg.sh` (수 분 걸릴 수 있어 백그라운드 실행 가능). Expected: `dist/ToDoDo-1.0.dmg` 생성. 이어서 `hdiutil attach -nobrowse -readonly dist/ToDoDo-1.0.dmg`로 붙여 `ToDoDo.app`과 `Applications` 바로가기가 있는지, `codesign -dv`가 오류 없이 서명 정보를 내는지 보고 `hdiutil detach`.
+- [x] **Step 2: 실행 확인** — `93eb374` 임시 복사본에서 `scripts/make-dmg.sh`로 Release 아카이브와 `ToDoDo-1.0.dmg`를 생성했다. 체크섬, 읽기 전용 마운트, 앱 서명, `Applications` 바로가기, Apple Silicon·Intel 바이너리, 앱 아이콘 리소스를 확인하고 분리했다. `hdiutil`의 기존 명령 구문에 대한 사용 중단 예고가 출력됐다.
 - [ ] **Step 3: 커밋** — `git add scripts/make-dmg.sh .gitignore && git commit -m "chore: .dmg 만들기 스크립트"`
 
 ### Task 6: 마무리 (컨트롤러)

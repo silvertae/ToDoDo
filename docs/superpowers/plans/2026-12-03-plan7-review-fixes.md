@@ -159,7 +159,7 @@ NY 2026-12-4: +540min -> 2026-12-4 9:00 | bySettingHour -> 2026-12-4 9:00
   - `QuickEntryView`: `@State private var saveFailed = false`. `submit()` 안에서 `do { try draft.save(...); onClose() } catch { saveFailed = true; isSaving = false }`. `hint`는 `saveFailed`면 `"저장하지 못했습니다 · ↩ 다시 시도 · esc 닫기"`(`Typography.caption`, `Theme.ink`), 아니면 기존 문구. 입력값(`draft`)은 그대로 둔다.
   - `TagEditor.commit()`: `_ = try? TagEditing.addTags(...)` (조회 실패 시 아무 태그도 안 붙음).
 - [ ] **Step 4: 통과 확인** — 테스트 명령. Expected: 전체 통과.
-- [ ] **Step 5: 프리뷰** — `QuickEntryView`에 `#Preview("저장 실패 · 다크")`를 추가하려면 `saveFailed` 초기값을 받는 `init` 인자가 필요하다. 프리뷰 전용 인자 `initialSaveFailed: Bool = false`를 두고(계획 6 `MonthCalendarView.initialCursor`와 같은 방식) Xcode MCP로 다크·라이트를 렌더링해 안내 줄이 한 줄에 들어가는지 확인.
+- [x] **Step 5: 프리뷰** — Xcode MCP로 `QuickEntryView`의 저장 실패 다크·라이트 프리뷰를 렌더링해 안내 문구가 한 줄에 들어가는 것을 확인했다.
 - [ ] **Step 6: 커밋** — `git add ToDoDo/Logic/Persistence.swift ToDoDo/Logic/QuickEntryDraft.swift ToDoDo/Logic/TagEditing.swift ToDoDo/Features/Detail/TagEditor.swift ToDoDo/Features/QuickEntry/QuickEntryView.swift ToDoDoTests/TestFailures.swift ToDoDoTests/QuickEntryDraftTests.swift ToDoDoTests/TagEditingTests.swift && git commit -m "fix: Quick Entry 저장 실패 시 창을 닫지 않고 입력을 지킨다"`
 
 막히는 점·새 실패 모드: 실패 후 Esc로 닫으면 입력은 버려진다(의도). 같은 `mainContext`의 자동 저장이 다른 동작 때문에 실패할 때도 Quick Entry가 실패를 받는다 — 그 경우에도 지금 입력만 빼므로 메인 창 편집은 남는다.
@@ -208,7 +208,7 @@ NY 2026-12-4: +540min -> 2026-12-4 9:00 | bySettingHour -> 2026-12-4 9:00
   - `TaskListView.toastMessage`: `.saveFailed` → `"저장하지 못했습니다"`. `UndoToastView`에 넘기는 `onUndo`는 `.saveFailed`면 `nil`. 5초 뒤 닫힘·모션은 기존 그대로.
   - 위 "Modify" 목록의 다른 뷰들은 `private func save()` 본문을 `Persistence.save(modelContext)` 한 줄로 바꾼다(호출부는 그대로).
 - [ ] **Step 4: 통과 확인** — 테스트 명령. Expected: 전체 통과.
-- [ ] **Step 5: 프리뷰** — `UndoToastView`에 `#Preview("저장 실패 · 다크")`, `("… · 라이트")` 추가(`onUndo: nil`). Xcode MCP로 렌더링해 버튼 없는 모양이 기존 토스트와 같은 높이인지 확인.
+- [x] **Step 5: 프리뷰** — Xcode MCP 다크·라이트 프리뷰에서 저장 실패 토스트의 높이가 기존 토스트와 같고 되돌리기 버튼이 표시되지 않는 것을 확인했다.
 - [ ] **Step 6: 커밋** — `git commit -am "fix: 메인 창 저장 실패를 토스트로 알린다"` (새 테스트 파일은 `git add ToDoDoTests/PersistenceTests.swift` 먼저)
 
 막히는 점·새 실패 모드: 같은 실패가 계속되면 동작할 때마다 토스트가 다시 뜬다(의도: 계속 실패 중임을 보여 줌). 제목·메모 입력은 자동 저장에 기대므로 이 경로로 잡히지 않는다(자동 저장 실패는 SwiftData가 알려 주지 않음 — 다음 명시적 저장에서 함께 실패하며 드러난다).
@@ -402,14 +402,14 @@ NY 2026-12-4: +540min -> 2026-12-4 9:00 | bySettingHour -> 2026-12-4 9:00
 - [ ] **Step 2: 실패 확인** — 테스트 명령. Expected: 함수 없음으로 빌드 실패.
 - [ ] **Step 3: 구현** — `MonthGrid`: `calendar.date(byAdding: .month, value: n, to: startOfDay(cursor))`(Foundation이 월말을 그달 마지막 날로 맞춤 — 테스트로 확인). `MonthCalendarView.monthButton`: `cursor = MonthGrid.cursorMovingMonths(months, from: cursor, calendar: cal)`, `visibleMonth = MonthGrid.startOfMonth(cursor, calendar: cal)`. Return 처리는 그대로(커서가 늘 보이는 달에 있으므로).
 - [ ] **Step 4: 통과 확인** — 테스트 명령. Expected: 전체 통과.
-- [ ] **Step 5: 프리뷰** — Xcode MCP로 `MonthCalendarView` 프리뷰 렌더링(변화 없음 확인).
+- [x] **Step 5: 프리뷰** — Xcode MCP로 `MonthCalendarView` 다크·라이트를 렌더링해 선택·오늘·커서 표시를 확인했다.
 - [ ] **Step 6: 커밋** — `git commit -am "fix: 달력에서 달을 넘기면 커서도 그 달로 옮긴다"`
 
 새 실패 모드: 고른 날이 있는 달에서 ›를 여러 번 눌렀다 ‹로 돌아와도 커서는 원래 날이 아니라 "같은 일자"에 있다(31일 → 2월 28일 → 3월 28일). 의도된 단순화.
 
 ### Task 9: 마무리 (컨트롤러)
 
-- [ ] **Step 1: 전체 테스트** — 테스트 명령. Expected: 전체 통과. Xcode MCP로 빌드 통과 확인.
+- [x] **Step 1: 전체 테스트** — 2026-12-03 기준 `93eb374`에서 `xcodebuild test`로 테스트 188개(25개 스위트)가 통과했고, Xcode MCP 빌드도 오류 없이 성공했다.
 - [ ] **Step 2: 손 확인** (Xcode로 실행, 실제 저장소)
   1. **Quick Entry**: 저장 실패는 일부러 만들 수 없으므로 DEBUG 전용 실행 인수는 두지 않는다. 프리뷰(작업 1 Step 5)로 문구를 보고, 정상 ↩ 저장 → 창 닫힘·목록에 1개 생김을 확인.
   2. **알림 동기화**: 알림 시각을 2분 뒤로 → 오늘 마감 할 일 2개 → 하나의 제목만 고침 → 그 시각에 알림이 1번 온다(본문에 새 제목). 하나를 완료 → 남은 하나만 알린다.
@@ -418,6 +418,8 @@ NY 2026-12-4: +540min -> 2026-12-4 9:00 | bySettingHour -> 2026-12-4 9:00
   5. **달력**: ⌘D → ›두 번 → 커서가 두 달 뒤 같은 일자에 보임 → Return → 그 날짜로 저장. 1/31에서 › → 2/28.
   6. **할 일 삭제**: 태그를 같이 쓰는 할 일 둘 중 하나를 ⌘⌫ → 다른 할 일의 태그가 남는다.
 - [ ] **Step 3: 마무리** — 최종 전체 브랜치 검토. 병합은 Leo에게 묻고 한다. 푸시하지 않는다.
+
+**입력 검증 (2026-12-03, `93eb374`)** — 별도 번들 ID의 Debug 앱과 샘플 저장소를 썼다. Quick Entry에서 Return으로 저장했을 때 창이 닫히고 제목이 한 건 저장됐다. `⌘4`로 Logbook을 연 뒤 `⌘N`으로 추가한 할 일은 오늘 날짜로 저장됐다. 이어서 `⌘D`, 오른쪽 화살표, Return으로 선택한 다음 날이 마감일로 저장됐다. 달의 화살표 버튼, 실제 알림 수신, 태그가 공유된 할 일의 삭제는 이 실행에서 확인하지 않았다.
 
 ## 예상 소요 (에이전트 실행 기준, 추정)
 
