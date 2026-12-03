@@ -9,6 +9,8 @@ struct QuickEntryView: View {
     /// 창 담당(컨트롤러)이 "이제 닫는다"를 알려 주는 통로. 그때 열린 팝오버를 먼저 닫는다.
     var session = QuickEntrySession()
 
+    // 앱 외관 설정(설정 창·사이드바와 같은 키). 패널 안에서도 같은 모드를 따른다.
+    @AppStorage("appearance") private var appearance: AppearanceMode = .system
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // @Query: SwiftData에서 그룹 목록을 읽어 온다. 열어 둔 사이 바뀌어도 자동으로 갱신된다.
@@ -49,6 +51,7 @@ struct QuickEntryView: View {
         // 카드 그림자가 창 가장자리에서 잘리지 않도록 둘레에 투명한 여백을 둔다
         .padding(Metrics.s24)
         // .onExitCommand: macOS에서 Esc를 눌렀을 때 불린다. 팝오버가 열려 있으면 팝오버 쪽이 먼저 받는다.
+        .preferredColorScheme(appearance.colorScheme)
         .onExitCommand(perform: onClose)
         // 컨트롤러가 닫기 시작하면(단축키 다시 누름 등) 열린 팝오버를 먼저 내린다.
         .onChange(of: session.isClosing) { _, isClosing in
