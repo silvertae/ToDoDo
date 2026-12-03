@@ -33,7 +33,8 @@ final class DeadlineNotifier: NSObject, UNUserNotificationCenterDelegate {
         // ModelContext.didSave: 어느 컨텍스트든 저장하면 온다.
         observers.append(Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: ModelContext.didSave) {
-                self?.scheduleSoon()
+                guard let self else { return }
+                self.scheduleSoon()
             }
         })
         // UserDefaults.didChangeNotification: 아무 설정이나 바뀌어도 오므로 알림 시각이 바뀐 때만 다시 짠다.
@@ -77,9 +78,13 @@ final class DeadlineNotifier: NSObject, UNUserNotificationCenterDelegate {
         let oldIDs = await center.pendingNotificationRequests()
             .map(\.identifier)
             .filter { $0.hasPrefix(DeadlineReminders.idPrefix) }
+        // 취소 확인: 이 함수는 scheduleSoon()의 Task 안에서 await되어 취소가 그대로 전달된다.
+        // 새 실행이 이미 지우고 다시 등록한 뒤에 옛 계획으로 요청을 덧붙이지 않도록 멈춘다.
+        guard !Task.isCancelled else { return }
         center.removePendingNotificationRequests(withIdentifiers: oldIDs)
 
         for reminder in reminders {
+            guard !Task.isCancelled else { return }
             let content = UNMutableNotificationContent()
             content.title = reminder.title
             content.body = reminder.body
