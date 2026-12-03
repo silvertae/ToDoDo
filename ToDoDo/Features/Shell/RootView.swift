@@ -12,6 +12,8 @@ struct ShellActions {
     let hasSelection: Bool
     let sendToToday: () -> Void
     let editDeadline: () -> Void
+    /// 선택된 할 일이 고정돼 있는지. 메뉴 글자("고정"/"고정 해제")에 쓴다.
+    let isPinned: Bool
     let togglePin: () -> Void
     let moveToGroup: () -> Void
 }
@@ -103,6 +105,7 @@ struct RootView: View {
                 guard selectedItem() != nil else { return }
                 appState.detailPopover = .deadline
             },
+            isPinned: selectedItem()?.isPinned ?? false,
             togglePin: {
                 guard let item = selectedItem() else { return }
                 withAnimation(Motion.standard(reduceMotion: reduceMotion)) {

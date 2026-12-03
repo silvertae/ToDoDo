@@ -7,6 +7,8 @@ struct GroupPickerButton: View {
     @Binding var group: TodoGroup?
     let groups: [TodoGroup]
     @Binding var isPresented: Bool
+    /// 팝오버를 직접 닫았을 때(고르기·Esc) 불린다. 바깥을 눌러 닫힌 경우에는 불리지 않는다.
+    var onDone: () -> Void = {}
 
     var body: some View {
         Button {
@@ -31,8 +33,12 @@ struct GroupPickerButton: View {
                 onPick: { picked in
                     group = picked  // 저장은 상세 패널의 onChange(of: item.group)가 한다
                     isPresented = false
+                    onDone()
                 },
-                onCancel: { isPresented = false }
+                onCancel: {
+                    isPresented = false
+                    onDone()
+                }
             )
         }
     }

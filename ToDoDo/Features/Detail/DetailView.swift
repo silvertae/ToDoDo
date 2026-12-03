@@ -84,7 +84,8 @@ private struct DetailContent: View {
 
     /// 팝오버 하나(마감·그룹)의 열림을 appState.detailPopover와 잇는다. ⌘D·⌘⇧M 메뉴가 이 값을 바꾼다.
     /// Binding(get:set:): 읽을 때·쓸 때 실행할 코드를 직접 정한 연결.
-    /// 닫히면(false) nil로 되돌리고, 목록이 키보드 포커스를 다시 가져가게 한다.
+    /// 닫히면(false) nil로 되돌리기만 한다. 목록 포커스는 팝오버 안에서 직접 닫을 때만 가져간다(onDone).
+    /// (바깥을 눌러 닫힌 경우 메모·태그 같은 입력칸의 포커스를 빼앗으면 안 되기 때문)
     private func popoverBinding(_ kind: AppState.DetailPopover) -> Binding<Bool> {
         Binding(
             get: { appState.detailPopover == kind },
@@ -93,21 +94,16 @@ private struct DetailContent: View {
                     appState.detailPopover = kind
                 } else if appState.detailPopover == kind {
                     appState.detailPopover = nil
-                    appState.requestListFocus()
                 }
             }
         )
     }
 
-    /// "언제 할지" 팝오버 열림. 닫히면 마감·그룹 팝오버처럼 목록이 포커스를 가져가게 한다.
+    /// "언제 할지" 팝오버 열림. 포커스 복귀는 마감·그룹 팝오버처럼 onDone에서만 한다.
     private var whenPopoverBinding: Binding<Bool> {
         Binding(
             get: { isWhenPopoverOpen },
-            set: { isOpen in
-                let wasOpen = isWhenPopoverOpen
-                isWhenPopoverOpen = isOpen
-                if wasOpen && !isOpen { appState.requestListFocus() }
-            }
+            set: { isOpen in isWhenPopoverOpen = isOpen }
         )
     }
 
@@ -121,7 +117,8 @@ private struct DetailContent: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: Metrics.s8) {
-            GroupPickerButton(group: $item.group, groups: groups, isPresented: popoverBinding(.group))
+            GroupPickerButton(group: $item.group, groups: groups, isPresented: popoverBinding(.group),
+                              onDone: { appState.requestListFocus() })
             if isEditingTitle {
                 // axis: .vertical — 긴 제목은 여러 줄로 늘어난다
                 TextField("제목 없음", text: $item.title, axis: .vertical)
@@ -157,7 +154,8 @@ private struct DetailContent: View {
                     title: "언제 할지", date: $item.whenDate,
                     today: appState.today, calendar: appState.calendar,
                     display: appState.dueText.detailWhen,
-                    isPresented: whenPopoverBinding
+                    isPresented: whenPopoverBinding,
+                    onDone: { appState.requestListFocus() }
                 )
             }
             field("마감") {
@@ -165,7 +163,8 @@ private struct DetailContent: View {
                     title: "마감", date: $item.deadline,
                     today: appState.today, calendar: appState.calendar,
                     display: appState.dueText.detailDeadline,
-                    isPresented: popoverBinding(.deadline)
+                    isPresented: popoverBinding(.deadline),
+                    onDone: { appState.requestListFocus() }
                 )
                 .fontWeight(item.deadline == nil ? .regular : .medium)
             }

@@ -10,6 +10,8 @@ struct DateFieldButton: View {
     let display: (Date) -> String
     /// 바깥에서 받은 "열림" 연결. nil이면 아래 내부 State를 쓴다.
     private let externalPresented: Binding<Bool>?
+    /// 팝오버를 직접 닫았을 때(고르기·지우기·Esc) 불린다. 바깥을 눌러 닫힌 경우에는 불리지 않는다.
+    let onDone: () -> Void
 
     // @State: 이 뷰 안에서만 쓰는 값. 바깥 연결이 없을 때 팝오버가 열렸는지 기억한다.
     @State private var internalPresented = false
@@ -20,7 +22,8 @@ struct DateFieldButton: View {
         today: Date,
         calendar: Calendar,
         display: @escaping (Date) -> String,
-        isPresented: Binding<Bool>? = nil
+        isPresented: Binding<Bool>? = nil,
+        onDone: @escaping () -> Void = {}
     ) {
         self.title = title
         // @Binding 속성은 init에서 _이름에 Binding 자체를 넣는다.
@@ -29,6 +32,7 @@ struct DateFieldButton: View {
         self.calendar = calendar
         self.display = display
         self.externalPresented = isPresented
+        self.onDone = onDone
     }
 
     /// 실제로 쓰는 "열림" 연결: 바깥 것이 있으면 그것, 없으면 내부 State($로 Binding을 얻는다).
@@ -55,10 +59,16 @@ struct DateFieldButton: View {
                     // 무엇을 고르든 그날 0시로 맞춰 저장
                     date = DayNormalizer.startOfDay(picked, calendar: calendar)
                     isPresented.wrappedValue = false
+                    onDone()
                 },
                 onClear: {
                     date = nil
                     isPresented.wrappedValue = false
+                    onDone()
+                },
+                onCancel: {
+                    isPresented.wrappedValue = false
+                    onDone()
                 }
             )
         }
@@ -72,6 +82,8 @@ struct DateChoiceContent: View {
     let calendar: Calendar
     let onPick: (Date) -> Void
     let onClear: () -> Void
+    /// Esc로 닫을 때
+    var onCancel: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.s12) {
@@ -116,6 +128,8 @@ struct DateChoiceContent: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .padding(Metrics.s12)
+        // .onExitCommand: macOS에서 Esc를 눌렀을 때 불린다.
+        .onExitCommand(perform: onCancel)
         .frame(width: 260)
         .background(Theme.pop)
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))

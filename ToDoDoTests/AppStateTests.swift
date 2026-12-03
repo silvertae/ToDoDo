@@ -219,6 +219,33 @@ struct AppStateTests {
         #expect(!context.hasChanges)
     }
 
+    @Test func 완료를_되돌리면_그_할_일이_다시_선택된다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let order = items.map(\.persistentModelID)
+        let state = makeState()
+        state.selectedItemID = items[1].persistentModelID
+        state.toggleComplete(items[1], order: order, in: context)
+        #expect(state.selectedItemID == items[2].persistentModelID)
+        state.undo(groups: [], in: context)
+        #expect(state.selectedItemID == items[1].persistentModelID)
+    }
+
+    @Test func 완료를_취소하면_이전_되돌리기_알림이_사라진다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let order = items.map(\.persistentModelID)
+        let state = makeState()
+        state.toggleComplete(items[0], order: order, in: context)
+        #expect(state.undoToast != nil)
+        // 완료된 다른 줄을 다시 눌러 완료 취소 (Logbook 상황)
+        state.toggleComplete(items[0], order: order, in: context)
+        #expect(items[0].completedAt == nil)
+        #expect(state.undoToast == nil)
+    }
+
     @Test func 삭제를_되돌리면_새_할_일이_선택된다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext
