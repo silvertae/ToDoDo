@@ -113,4 +113,46 @@ struct ItemDeletionTests {
         try context.save()
         #expect(ItemDeletion.delete(item, in: context, commit: failingCommit) == nil)
     }
+
+    /// A·B가 "배포"를 같이 쓰고 A만 "UI"를 쓰는 준비
+    private func makeSharedTags(in context: ModelContext) throws -> (a: TodoItem, b: TodoItem) {
+        let a = TodoItem()
+        let b = TodoItem()
+        context.insert(a)
+        context.insert(b)
+        try TagEditing.addTags(from: "배포, UI", to: a, in: context)
+        try TagEditing.addTags(from: "배포", to: b, in: context)
+        try context.save()
+        return (a, b)
+    }
+
+    @Test func 조회가_실패하면_태그_정리를_건너뛴다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let (a, b) = try makeSharedTags(in: context)
+        ItemDeletion.delete(a, in: context, fetchItems: { _ in throw TestSaveError() })
+        #expect(try context.fetch(FetchDescriptor<TodoItem>()).count == 1)
+        #expect(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name).sorted() == ["UI", "배포"])
+        #expect(b.sortedTags.map(\.name) == ["배포"])
+    }
+
+    @Test func 조회가_성공하면_혼자_쓰던_태그만_지운다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let (a, b) = try makeSharedTags(in: context)
+        ItemDeletion.delete(a, in: context)
+        #expect(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name) == ["배포"])
+        #expect(b.sortedTags.map(\.name) == ["배포"])
+    }
+
+    @Test func 되살릴_때_태그_조회가_실패하면_태그를_만들지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let (a, _) = try makeSharedTags(in: context)
+        let snapshot = try #require(ItemDeletion.delete(a, in: context))
+        #expect(snapshot.tagNames.contains("배포"))
+        ItemDeletion.restore(snapshot, groups: [], in: context, fetchTags: { _ in throw TestSaveError() })
+        let deployTags = try context.fetch(FetchDescriptor<TodoTag>()).filter { $0.name == "배포" }
+        #expect(deployTags.count == 1)
+    }
 }
