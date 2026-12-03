@@ -25,14 +25,6 @@ enum MonthGrid {
         return calendar.date(from: parts) ?? calendar.startOfDay(for: date)
     }
 
-    /// n달 앞(음수면 뒤)의 그달 1일 0시
-    static func addMonths(_ n: Int, to month: Date, calendar: Calendar) -> Date {
-        // 먼저 1일로 맞춘 뒤 더해야 1월 31일 + 1달이 3월로 넘어가지 않는다.
-        let start = startOfMonth(month, calendar: calendar)
-        let moved = calendar.date(byAdding: .month, value: n, to: start) ?? start
-        return startOfMonth(moved, calendar: calendar)
-    }
-
     /// 커서를 n달(음수면 뒤로) 옮긴다. 같은 '일'로, 그달에 없는 날이면 그달 마지막 날
     /// (예: 1월 31일 + 1달 → 2월 28일, 윤년이면 29일). 결과는 그날 0시.
     static func cursorMovingMonths(_ n: Int, from cursor: Date, calendar: Calendar) -> Date {

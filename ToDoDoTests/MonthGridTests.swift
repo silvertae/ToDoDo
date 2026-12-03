@@ -57,12 +57,6 @@ struct MonthGridTests {
         #expect(MonthGrid.move(day(2026, 12, 1, hour: 15), .right, calendar: cal) == d0(2026, 12, 2))
     }
 
-    @Test func addMonths_wrapsYear() {
-        #expect(MonthGrid.addMonths(1, to: d0(2026, 12, 1), calendar: cal) == d0(2027, 1, 1))
-        #expect(MonthGrid.addMonths(-1, to: d0(2026, 1, 1), calendar: cal) == d0(2025, 12, 1))
-        #expect(MonthGrid.addMonths(1, to: d0(2026, 1, 31), calendar: cal) == d0(2026, 2, 1))
-    }
-
     @Test func cursorMovingMonths_sameDay() {
         #expect(MonthGrid.cursorMovingMonths(1, from: d0(2026, 12, 15), calendar: cal) == d0(2027, 1, 15))
         // 시각이 섞인 커서도 결과는 그날 0시
