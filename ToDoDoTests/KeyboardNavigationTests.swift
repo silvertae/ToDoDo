@@ -62,4 +62,13 @@ struct KeyboardNavigationTests {
         let (c, o) = try ids(); _ = c
         #expect(KeyboardNavigation.selectionAfterListChange(nil, in: o) == nil)
     }
+
+    // MARK: - 선택이 지금 목록에 보이는가 (할 일 메뉴 단축키를 켤지)
+
+    @Test func 보이면_true_없거나_선택없으면_false() throws {
+        let (c, o) = try ids(); _ = c
+        #expect(KeyboardNavigation.isVisible(o[1], in: o))
+        #expect(!KeyboardNavigation.isVisible(o[2], in: [o[0], o[1]]))
+        #expect(!KeyboardNavigation.isVisible(nil, in: o))
+    }
 }

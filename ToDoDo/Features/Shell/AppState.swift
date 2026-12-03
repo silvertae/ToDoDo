@@ -60,6 +60,11 @@ final class AppState {
 
     var isEditingListTitle: Bool { editingTitleItemID != nil }
 
+    /// 가운데 목록에 지금 보이는 줄 순서. TaskListView가 그릴 때마다 맞춰 둔다(Space·⌘⌫와 같은 계산).
+    var visibleOrder: [PersistentIdentifier] = []
+    /// 선택한 할 일이 지금 목록에 보이는지. 아니면 할 일 메뉴 단축키를 끈다(선택·상세 패널은 그대로).
+    var isSelectionVisible: Bool { KeyboardNavigation.isVisible(selectedItemID, in: visibleOrder) }
+
     func requestListFocus() {
         listFocusRequest &+= 1  // &+=: 넘쳐도 멈추지 않고 돌아가는 덧셈
     }

@@ -88,6 +88,11 @@ struct TaskListView: View {
             let kept = KeyboardNavigation.selectionAfterListChange(appState.selectedItemID, in: order)
             if kept != appState.selectedItemID { appState.selectedItemID = kept }  // 바뀔 때만 써서 불필요한 다시 그리기를 막는다
         }
+        // 보이는 줄 순서를 AppState에 알려 메뉴 단축키가 보이는 할 일에만 켜지게 한다.
+        // initial: true — 처음 나타날 때도 한 번 맞춘다. 순서가 바뀔 때만(완료·날짜 변경·자정 등) 다시 쓴다.
+        .onChange(of: order, initial: true) {
+            appState.visibleOrder = order
+        }
     }
 
     // MARK: - 머리글

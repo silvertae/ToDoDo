@@ -382,4 +382,110 @@ struct AppStateTests {
             #expect(order.contains(item.persistentModelID), "\(item.title)")
         }
     }
+
+    // MARK: - 할 일 메뉴 단축키(⌘T·⌘D·⌘P·⌘⇧M)는 지금 목록에 보이는 선택에만
+    // TaskListView가 그리는 순서를 visibleOrder에 넣는 것을 refreshVisible로 흉내 낸다.
+
+    private func refreshVisible(_ state: AppState, in context: ModelContext) throws {
+        state.visibleOrder = try visibleOrder(state, in: context)
+    }
+
+    @Test func 선택이_목록에_보일_때만_isSelectionVisible() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)  // 날짜 없음 → 미분류
+        let state = makeState()
+        state.sidebar = .unclassified
+        try refreshVisible(state, in: context)
+        #expect(!state.isSelectionVisible)  // 선택 없음
+        state.selectedItemID = items[0].persistentModelID
+        #expect(state.isSelectionVisible)
+        state.sidebar = .smart(.today)
+        try refreshVisible(state, in: context)
+        #expect(!state.isSelectionVisible)  // 오늘 목록에는 없음 (선택은 남아 있음)
+        #expect(state.selectedItemID == items[0].persistentModelID)
+    }
+
+    @Test func 고정됨에서_고정_해제하면_보이지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = try makeThree(in: context)[0]
+        item.isPinned = true
+        let state = makeState()
+        state.sidebar = .smart(.pinned)
+        state.selectedItemID = item.persistentModelID
+        try refreshVisible(state, in: context)
+        #expect(state.isSelectionVisible)
+        state.togglePin(item, in: context)
+        try refreshVisible(state, in: context)
+        #expect(!state.isSelectionVisible)
+        #expect(state.selectedItemID == item.persistentModelID)  // 상세 패널은 그대로
+    }
+
+    @Test func 그룹에서_다른_그룹으로_옮기면_보이지_않는다() throws {
+        // ⌘⇧M·상세의 그룹 바꾸기·사이드바로 끌어 옮기기 모두 ItemActions.moveToGroup을 쓴다.
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = try makeThree(in: context)[0]
+        let a = TodoGroup(), b = TodoGroup()
+        context.insert(a); context.insert(b)
+        item.group = a
+        try context.save()
+        let state = makeState()
+        state.sidebar = .group(a.persistentModelID)
+        state.selectedItemID = item.persistentModelID
+        try refreshVisible(state, in: context)
+        #expect(state.isSelectionVisible)
+        _ = ItemActions.moveToGroup(item, to: b)
+        try refreshVisible(state, in: context)
+        #expect(!state.isSelectionVisible)
+    }
+
+    @Test func 다가오는_일에서_오늘로_보내면_보이지_않는다() throws {
+        // 상세에서 날짜를 바꿔 목록에서 빠지는 경우도 같다 (whenDate가 바뀜).
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = try makeThree(in: context)[0]
+        item.whenDate = day(2026, 12, 3)
+        let state = makeState()  // 오늘 12/2
+        state.sidebar = .smart(.upcoming)
+        state.selectedItemID = item.persistentModelID
+        try refreshVisible(state, in: context)
+        #expect(state.isSelectionVisible)
+        state.sendToToday(item, in: context)
+        try refreshVisible(state, in: context)
+        #expect(!state.isSelectionVisible)
+    }
+
+    @Test func 자정이_지나_목록에서_빠지면_보이지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = try makeThree(in: context)[0]
+        item.whenDate = day(2026, 12, 3)
+        let state = makeState()
+        state.sidebar = .smart(.upcoming)
+        state.selectedItemID = item.persistentModelID
+        try refreshVisible(state, in: context)
+        #expect(state.isSelectionVisible)
+        state.refreshToday(now: day(2026, 12, 3, hour: 0))
+        try refreshVisible(state, in: context)
+        #expect(!state.isSelectionVisible)
+    }
+
+    @Test func 목록을_바꾼_뒤_되돌리기로_선택된_할_일은_보이지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        items.forEach { $0.whenDate = day(2026, 12, 2) }  // 셋 다 오늘
+        let state = makeState()
+        try refreshVisible(state, in: context)
+        state.selectedItemID = items[0].persistentModelID
+        state.toggleComplete(items[0], order: state.visibleOrder, in: context)
+        state.sidebar = .smart(.pinned)
+        try refreshVisible(state, in: context)
+        state.undo(groups: [], in: context)
+        try refreshVisible(state, in: context)
+        #expect(state.selectedItemID == items[0].persistentModelID)
+        #expect(!state.isSelectionVisible)
+    }
 }
