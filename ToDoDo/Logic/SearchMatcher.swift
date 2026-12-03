@@ -27,21 +27,21 @@ enum SearchMatcher {
         let tokens = tokens(query)
         let found = items.filter { matches($0, tokens: tokens) }
 
-        func inTitle(_ item: TodoItem) -> Bool {
-            tokens.allSatisfy { item.title.localizedStandardContains($0) }
-        }
         func recency(_ item: TodoItem) -> Date {
             item.completedAt ?? item.createdAt
         }
 
-        let sorted = found.enumerated().sorted { lhs, rhs in
-            let (a, b) = (lhs.element, rhs.element)
-            if inTitle(a) != inTitle(b) { return inTitle(a) }
-            if a.isCompleted != b.isCompleted { return !a.isCompleted }
-            if recency(a) != recency(b) { return recency(a) > recency(b) }
-            return lhs.offset < rhs.offset // 같으면 받은 순서 유지
+        // 제목 일치 여부는 항목마다 한 번만 계산해 둔다(정렬 비교마다 다시 계산하면 느리다).
+        let ranked = found.enumerated().map { offset, item in
+            (offset: offset, item: item, inTitle: tokens.allSatisfy { item.title.localizedStandardContains($0) })
         }
-        return Array(sorted.prefix(limit).map(\.element))
+        let sorted = ranked.sorted { a, b in
+            if a.inTitle != b.inTitle { return a.inTitle }
+            if a.item.isCompleted != b.item.isCompleted { return !a.item.isCompleted }
+            if recency(a.item) != recency(b.item) { return recency(a.item) > recency(b.item) }
+            return a.offset < b.offset // 같으면 받은 순서 유지
+        }
+        return Array(sorted.prefix(limit).map(\.item))
     }
 
     /// 이동할 곳 후보. 입력이 비면 자동 목록 + 그룹 전체, 아니면 이름에 입력이 든 것만.
