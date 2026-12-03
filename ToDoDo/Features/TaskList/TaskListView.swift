@@ -136,10 +136,17 @@ struct TaskListView: View {
 
     // MARK: - 카드
 
+    /// 카드 테두리(1pt) 안쪽의 모서리 반지름. 줄들은 이 안쪽 모양으로 잘린다.
+    static let cardInnerRadius = Metrics.radiusCard - 1
+
     private func card(_ sections: [TaskListSection], order: [PersistentIdentifier]) -> some View {
+        let visible = sections.filter { !$0.items.isEmpty }
+        // 카드 맨 위에 그려지는 줄 (첫 구역에 제목이 있으면 제목이 맨 위라 없음)과 맨 아래 줄
+        let topID = visible.first?.title == nil ? visible.first?.items.first?.persistentModelID : nil
+        let bottomID = visible.last?.items.last?.persistentModelID
         // LazyVStack: 화면에 보이는 줄만 만든다 (할 일이 많아도 빠르게)
-        LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(sections.filter { !$0.items.isEmpty }) { section in
+        return LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(visible) { section in
                 if let title = section.title {
                     Text(title)
                         .font(Typography.caption.weight(.medium))
@@ -150,20 +157,28 @@ struct TaskListView: View {
                         .padding(.bottom, Metrics.s4)
                 }
                 ForEach(section.items) { item in
+                    let id = item.persistentModelID
                     TaskRowView(item: item,
-                                isSelected: appState.selectedItemID == item.persistentModelID,
-                                order: order)
-                        .id(item.persistentModelID)  // scrollTo가 찾을 이름표
+                                isSelected: appState.selectedItemID == id,
+                                order: order,
+                                roundsTop: id == topID,
+                                roundsBottom: id == bottomID)
+                        .id(id)  // scrollTo가 찾을 이름표
                         .contextMenu { rowMenu(item, order: order) }
                         // 줄이 빠질 때(완료 등)는 서서히 사라진다. 높이 변화는 withAnimation이 맡는다.
                         .transition(.opacity)
-                    Rectangle().fill(Theme.line).frame(height: 1)  // 줄 사이 구분선
+                    // 줄 사이 구분선. 맨 아래 줄 뒤에는 카드 테두리가 있으니 그리지 않는다.
+                    if id != bottomID {
+                        Rectangle().fill(Theme.line).frame(height: 1)
+                    }
                 }
             }
         }
-        .background(Theme.card)
-        // clipShape: 카드 모서리 밖으로 나가는 줄 배경을 잘라 낸다
-        .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
+        // clipShape: 카드 모서리 밖으로 나가는 줄 배경을 잘라 낸다.
+        // 줄들은 테두리 두께(1pt)만큼 안쪽에 두어 선택 테두리가 카드 테두리에 덮이지 않게 한다 (시안의 CSS border와 같은 배치).
+        .clipShape(RoundedRectangle(cornerRadius: Self.cardInnerRadius))
+        .padding(1)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Metrics.radiusCard))
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
     }
 
@@ -280,4 +295,39 @@ struct TaskListView: View {
         .environment(PreviewData.sampleState(in: container))
         .modelContainer(container)
         .frame(width: 684, height: 800)
+}
+
+/// 프리뷰용: 그룹 하나를 열고 제목이 같은 할 일을 선택한 상태
+@MainActor
+private func groupPreviewState(group name: String, selecting title: String,
+                               in container: ModelContainer) -> AppState {
+    let state = AppState()
+    let context = container.mainContext
+    let groups = (try? context.fetch(FetchDescriptor<TodoGroup>())) ?? []
+    if let group = groups.first(where: { $0.name == name }) {
+        state.sidebar = .group(group.persistentModelID)
+    }
+    let items = (try? context.fetch(FetchDescriptor<TodoItem>())) ?? []
+    state.selectedItemID = items.first { $0.title == title }?.persistentModelID
+    return state
+}
+
+// 카드 첫 줄이 선택된 상태 (선택 테두리가 위쪽 둥근 모서리를 따라가는지 확인)
+#Preview("첫 줄 선택 · 다크") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포", in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 400)
+        .preferredColorScheme(.dark)
+}
+
+// 카드에 줄이 하나뿐이고 그 줄이 선택된 상태 (네 모서리 모두 둥글게)
+#Preview("한 줄 카드 · 다크") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(groupPreviewState(group: "신규 프로토타입", selecting: "프로토타입 대시보드 화면 설계", in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 300)
+        .preferredColorScheme(.dark)
 }

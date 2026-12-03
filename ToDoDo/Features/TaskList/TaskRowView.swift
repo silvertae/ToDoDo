@@ -8,6 +8,10 @@ struct TaskRowView: View {
     let isSelected: Bool
     /// 지금 목록에 보이는 줄 순서. 완료로 줄이 빠질 때 다음 선택을 고르는 데 쓴다.
     let order: [PersistentIdentifier]
+    /// 카드의 맨 위 줄이면 true: 선택 모양의 위쪽 두 모서리를 카드처럼 둥글게 한다
+    var roundsTop = false
+    /// 카드의 맨 아래 줄이면 true: 선택 모양의 아래쪽 두 모서리를 둥글게 한다
+    var roundsBottom = false
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,11 +47,11 @@ struct TaskRowView: View {
         }
         .padding(.horizontal, Metrics.s16)
         .padding(.vertical, Metrics.s12)
-        .background(isSelected ? Theme.raise : Color.clear)
+        .background(isSelected ? Theme.raise : Color.clear, in: selectionShape)
         .overlay {
             // 선택된 줄: 안쪽 2px 테두리 (strokeBorder는 모양 안쪽으로 그린다)
             if isSelected {
-                Rectangle().strokeBorder(Theme.focusRing, lineWidth: 2)
+                selectionShape.strokeBorder(Theme.focusRing, lineWidth: 2)
             }
         }
         .contentShape(Rectangle())
@@ -57,6 +61,16 @@ struct TaskRowView: View {
         }
         // .draggable: 이 줄을 사이드바 그룹 위로 끌 수 있게 한다. 건네는 값은 할 일 식별자 문자열.
         .draggable(ItemDrag.payload(for: item)) { dragPreview }
+    }
+
+    // 선택 배경·테두리 모양. 카드 맨 위/아래 줄은 카드의 둥근 모서리를 따라가고, 가운데 줄은 각지다.
+    // UnevenRoundedRectangle: 네 모서리의 둥글기를 따로 정할 수 있는 사각형.
+    // 반지름은 카드 테두리(1pt) 안쪽 모서리에 맞춘다 (TaskListView.cardInnerRadius).
+    private var selectionShape: UnevenRoundedRectangle {
+        let top = roundsTop ? TaskListView.cardInnerRadius : 0
+        let bottom = roundsBottom ? TaskListView.cardInnerRadius : 0
+        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
+                                      bottomTrailingRadius: bottom, topTrailingRadius: top)
     }
 
     // 끄는 동안 마우스 옆에 보이는 모양 (그룹 줄 끌기 미리보기와 같은 칩)
