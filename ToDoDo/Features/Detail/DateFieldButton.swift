@@ -1,19 +1,44 @@
 import SwiftUI
 
 /// 날짜 값 글자. 누르면 팝오버가 열리고, 고르면 저장 후 닫힌다.
+/// isPresented를 넘기면 바깥(예: ⌘D 메뉴)에서도 열고 닫을 수 있다. 안 넘기면 스스로 기억한다.
 struct DateFieldButton: View {
     let title: String
     @Binding var date: Date?
     let today: Date
     let calendar: Calendar
     let display: (Date) -> String
+    /// 바깥에서 받은 "열림" 연결. nil이면 아래 내부 State를 쓴다.
+    private let externalPresented: Binding<Bool>?
 
-    // @State: 이 뷰 안에서만 쓰는 값. 팝오버가 열렸는지 기억한다.
-    @State private var isPresented = false
+    // @State: 이 뷰 안에서만 쓰는 값. 바깥 연결이 없을 때 팝오버가 열렸는지 기억한다.
+    @State private var internalPresented = false
+
+    init(
+        title: String,
+        date: Binding<Date?>,
+        today: Date,
+        calendar: Calendar,
+        display: @escaping (Date) -> String,
+        isPresented: Binding<Bool>? = nil
+    ) {
+        self.title = title
+        // @Binding 속성은 init에서 _이름에 Binding 자체를 넣는다.
+        _date = date
+        self.today = today
+        self.calendar = calendar
+        self.display = display
+        self.externalPresented = isPresented
+    }
+
+    /// 실제로 쓰는 "열림" 연결: 바깥 것이 있으면 그것, 없으면 내부 State($로 Binding을 얻는다).
+    private var isPresented: Binding<Bool> {
+        externalPresented ?? $internalPresented
+    }
 
     var body: some View {
         Button {
-            isPresented = true
+            isPresented.wrappedValue = true
         } label: {
             Text(date.map(display) ?? "없음")
                 .font(Typography.sidebarItem)
@@ -23,17 +48,17 @@ struct DateFieldButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(title) 날짜 고르기")
         // .popover: 버튼 옆에 떠 있는 작은 창
-        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+        .popover(isPresented: isPresented, arrowEdge: .bottom) {
             DateChoiceContent(
                 currentDate: date, today: today, calendar: calendar,
                 onPick: { picked in
                     // 무엇을 고르든 그날 0시로 맞춰 저장
                     date = DayNormalizer.startOfDay(picked, calendar: calendar)
-                    isPresented = false
+                    isPresented.wrappedValue = false
                 },
                 onClear: {
                     date = nil
-                    isPresented = false
+                    isPresented.wrappedValue = false
                 }
             )
         }
