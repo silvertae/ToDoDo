@@ -113,7 +113,8 @@
 - 처음 열릴 때 커서와 보이는 달 = `selected ?? today`.
 - 칸을 누르거나 Return → `onPick(커서 날짜)`. 팝오버를 닫는 일은 지금처럼 `DateChoiceContent`가 한다.
 - 방향키 → `MonthGrid.move`. 커서가 보이는 달을 벗어나면 보이는 달을 커서의 달로 바꾼다.
-- `‹ ›`로 달만 넘길 때 커서는 그대로 둔다(보이는 달에 커서가 없을 수 있음). 그 상태에서 방향키를 누르면 커서 기준으로 움직이고 보이는 달이 커서의 달로 돌아온다.
+- `‹ ›`로 달을 넘기면 커서도 새 달의 같은 날로 옮긴다(그달에 없는 날이면 마지막 날, 예: 1/31 → 2/28, 윤년 2028이면 2/29). 커서가 늘 보이는 달에 있어 Return은 보이는 날만 고른다(`MonthGrid.cursorMovingMonths`).
+  - 계획 7에서 변경(리뷰 6번): 예전 결정은 "달만 넘기고 커서는 그대로"였는데, 그러면 Return이 화면에 보이지 않는 날짜를 확정했다.
 - Esc는 기존 `DateChoiceContent`의 `.onExitCommand`가 처리한다.
 - 팝오버가 열리면 달력이 키보드 포커스를 받는다(`.focusable()` + `@FocusState`, `.onAppear`에서 포커스). 포커스 테두리(시스템 파란 링)는 숨긴다(`.focusEffectDisabled()`).
 - 달이 바뀔 때 칸 묶음을 `Motion.standard(reduceMotion:)`로 바꾼다(가로 이동 대신 겹쳐 사라짐). 동작 줄이기면 즉시.

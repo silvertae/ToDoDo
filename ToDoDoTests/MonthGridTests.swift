@@ -63,6 +63,25 @@ struct MonthGridTests {
         #expect(MonthGrid.addMonths(1, to: d0(2026, 1, 31), calendar: cal) == d0(2026, 2, 1))
     }
 
+    @Test func cursorMovingMonths_sameDay() {
+        #expect(MonthGrid.cursorMovingMonths(1, from: d0(2026, 12, 15), calendar: cal) == d0(2027, 1, 15))
+        // 시각이 섞인 커서도 결과는 그날 0시
+        #expect(MonthGrid.cursorMovingMonths(-1, from: day(2026, 12, 15, hour: 15), calendar: cal) == d0(2026, 11, 15))
+    }
+
+    @Test func cursorMovingMonths_missingDayGoesToLastDay() {
+        #expect(MonthGrid.cursorMovingMonths(1, from: d0(2027, 1, 31), calendar: cal) == d0(2027, 2, 28))
+        // 윤년
+        #expect(MonthGrid.cursorMovingMonths(1, from: d0(2028, 1, 31), calendar: cal) == d0(2028, 2, 29))
+        #expect(MonthGrid.cursorMovingMonths(-1, from: d0(2027, 3, 31), calendar: cal) == d0(2027, 2, 28))
+        #expect(MonthGrid.cursorMovingMonths(1, from: d0(2026, 10, 31), calendar: cal) == d0(2026, 11, 30))
+    }
+
+    @Test func cursorMovingMonths_wrapsYear() {
+        #expect(MonthGrid.cursorMovingMonths(-12, from: d0(2026, 12, 3), calendar: cal) == d0(2025, 12, 3))
+        #expect(MonthGrid.cursorMovingMonths(1, from: d0(2026, 12, 31), calendar: cal) == d0(2027, 1, 31))
+    }
+
     @Test func title_korean() {
         #expect(MonthGrid.title(month: d0(2026, 12, 1), calendar: cal) == "2026년 12월")
         #expect(MonthGrid.title(month: d0(2027, 1, 1), calendar: cal) == "2027년 1월")
