@@ -71,6 +71,8 @@ struct DateFieldButton: View {
                     onDone()
                 }
             )
+            // 팝오버 바탕(화살표 포함) 전체를 달력 카드 색으로 칠한다. 팝오버 자체가 카드가 되어 이중 카드가 생기지 않는다.
+            .presentationBackground { CalendarStyle.cardFill }
         }
     }
 }
@@ -84,6 +86,9 @@ struct DateChoiceContent: View {
     let onClear: () -> Void
     /// Esc로 닫을 때
     var onCancel: () -> Void = {}
+    /// 프리뷰 전용: 커서·마우스 올림을 고정해 그릴 날. 앱에서는 nil.
+    var previewCursor: Date? = nil
+    var previewHover: Date? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.s12) {
@@ -92,60 +97,87 @@ struct DateChoiceContent: View {
                     Button(quick.label) {
                         onPick(quick.date(today: today, calendar: calendar))
                     }
-                    .buttonStyle(.plain)
-                    .font(Typography.sidebarItem)
-                    .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, Metrics.s12)
-                    .padding(.vertical, Metrics.s4)
-                    .background(Theme.sel, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
+                    .buttonStyle(QuickChipStyle(textColor: CalendarStyle.number))
                 }
                 Spacer(minLength: 0)
                 if currentDate != nil {
                     Button("지우기", action: onClear)
-                        .buttonStyle(.plain)
-                        .font(Typography.sidebarItem)
-                        .foregroundStyle(Theme.subtle)
+                        .buttonStyle(QuickChipStyle(textColor: CalendarStyle.weekday))
                 }
             }
-            // Binding(get:set:): 값을 읽고 쓸 때 실행할 코드를 직접 지정한 연결.
-            // 날짜를 고르는 순간(같은 날을 다시 눌러도) onPick이 불린다.
-            DatePicker(
-                "",
-                selection: Binding(
-                    get: { currentDate ?? today },
-                    set: { onPick($0) }
-                ),
-                displayedComponents: .date
+            // 직접 그린 월 달력. 칸을 누르거나 Return을 누르면 onPick이 불린다(같은 날을 다시 골라도).
+            MonthCalendarView(
+                selected: currentDate, today: today, calendar: calendar,
+                initialCursor: previewCursor, previewHover: previewHover,
+                onPick: onPick
             )
-            .datePickerStyle(.graphical)
-            .labelsHidden()
-            // 선택한 날 색: macOS 달력은 .tint를 무시할 수 있어, 앱 강조색(Assets의
-            // AccentColor를 라벤더로 지정함)과 .tint를 함께 쓴다.
-            .tint(Theme.accent)
-            // 달력 계산을 앱이 쓰는 calendar와 같게 맞춘다 (저장 때 0시 맞추는 쪽과 일치)
-            .environment(\.calendar, calendar)
-            // 팝오버가 달력보다 넓어도 가운데에 둔다
-            .frame(maxWidth: .infinity, alignment: .center)
         }
-        .padding(Metrics.s12)
+        .padding(.horizontal, Metrics.s16)
+        .padding(.top, Metrics.s16)
+        .padding(.bottom, Metrics.s8)
         // .onExitCommand: macOS에서 Esc를 눌렀을 때 불린다.
         .onExitCommand(perform: onCancel)
         .frame(width: 260)
-        .background(Theme.pop)
-        .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
-        .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
-        // 그림자는 팝오버에만 쓴다. 토큰 문서에 그림자 값이 없어 시안(E-Combined.html)의
-        // 팝오버 값(0 8 24, 검정 25%)을 그대로 옮겼다.
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
+        // 카드 바탕은 팝오버(presentationBackground)가 칠하고, 여기서는 아래 가장자리 번짐만 얹는다.
+        .background { CalendarGlow() }
     }
 }
 
+/// 빠른 선택 버튼 모양: 테두리 없는 둥근 알약, 반투명 흰 바탕. 누르는 동안 더 밝게.
+/// ButtonStyle: 버튼의 겉모양을 한곳에서 정하는 방법. configuration.label이 버튼 글자다.
+private struct QuickChipStyle: ButtonStyle {
+    let textColor: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Typography.sidebarItem)
+            .foregroundStyle(textColor)
+            .padding(.horizontal, Metrics.s12)
+            .padding(.vertical, Metrics.s4)
+            .background(
+                configuration.isPressed ? CalendarStyle.chipPressed : CalendarStyle.chipFill,
+                in: Capsule()
+            )
+            .contentShape(Capsule())
+    }
+}
+
+/// 프리뷰용 팝오버 흉내: 팝오버가 칠해 줄 카드 바탕과 둥근 모서리를 대신 그린다.
+private func popoverStandIn(_ content: some View) -> some View {
+    content
+        .background(CalendarStyle.cardFill)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.2), radius: 16, y: 10)
+        .padding(Metrics.s32)
+        .background(Theme.panel)
+}
+
 #Preview("날짜 팝오버") {
-    DateChoiceContent(
+    popoverStandIn(DateChoiceContent(
         currentDate: Date(), today: Date(), calendar: .current,
         onPick: { _ in }, onClear: {}
-    )
-    .padding(Metrics.s24)
-    .background(Theme.panel)
+    ))
     .preferredColorScheme(.dark)
+}
+
+/// 프리뷰용 고정 날짜
+private func previewDate(_ d: Int) -> Date {
+    Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: d)) ?? Date()
+}
+
+/// 네 상태를 한 화면에: 오늘 3일, 고른 날 9일, 커서 17일, 마우스 22일
+private func stateShowcase() -> some View {
+    popoverStandIn(DateChoiceContent(
+        currentDate: previewDate(9), today: previewDate(3), calendar: .current,
+        onPick: { _ in }, onClear: {},
+        previewCursor: previewDate(17), previewHover: previewDate(22)
+    ))
+}
+
+#Preview("상태 모음 · 다크") {
+    stateShowcase().preferredColorScheme(.dark)
+}
+
+#Preview("상태 모음 · 라이트") {
+    stateShowcase().preferredColorScheme(.light)
 }

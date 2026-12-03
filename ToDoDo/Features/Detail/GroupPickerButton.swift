@@ -82,7 +82,7 @@ struct GroupChoiceContent: View {
         .background(Theme.pop)
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
         .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
-        // 날짜 팝오버(DateChoiceContent)와 같은 그림자 (시안 값 0 8 24, 검정 25%)
+        // 팝오버 그림자 (시안 값 0 8 24, 검정 25%)
         .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
         // .focusable(): 버튼이 아닌 뷰도 키보드 포커스를 받을 수 있게 한다. 포커스 테두리는 끈다.
         .focusable()
