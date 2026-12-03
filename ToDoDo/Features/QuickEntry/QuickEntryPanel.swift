@@ -73,7 +73,8 @@ final class QuickEntrySession {
 /// Quick Entry 창을 열고 닫는다. 앱 전체에서 하나만 만들어 쓴다.
 final class QuickEntryPanelController {
     private let container: ModelContainer
-    private let panel = QuickEntryPanel()
+    /// 처음 열 때 만든다 (앱 시작 중에는 만들지 않는다). nil이면 한 번도 안 연 상태.
+    private var panel: QuickEntryPanel?
     /// NotificationCenter 관찰 등록 표. 컨트롤러가 사라질 때 해제한다.
     private var resignKeyObserver: NSObjectProtocol?
 
@@ -99,7 +100,7 @@ final class QuickEntryPanelController {
 
     /// 전역 단축키: 열려 있으면 닫고, 닫혀 있으면 연다.
     func toggle() {
-        if panel.isVisible {
+        if panel?.isVisible == true {
             close()
         } else {
             open()
@@ -107,7 +108,8 @@ final class QuickEntryPanelController {
     }
 
     func close() {
-        guard panel.isVisible else { return }
+        // guard let: panel이 nil이면(한 번도 안 열었으면) 할 일이 없다.
+        guard let panel, panel.isVisible else { return }
         // 1) 뷰에 알려 열린 팝오버(날짜·그룹)의 열림 상태를 먼저 내린다.
         session?.isClosing = true
         session = nil
@@ -128,6 +130,17 @@ final class QuickEntryPanelController {
     private var session: QuickEntrySession?
 
     private func open() {
+        // 처음 열 때만 만든다 (지연 생성)
+        let panel = self.panel ?? QuickEntryPanel()
+        self.panel = panel
+        // 앱 외관 설정을 창에 적용한다. 일반 NSPanel 안의 NSHostingView는 시스템 외관을 따르므로
+        // 창의 appearance를 직접 정한다. nil이면 시스템을 따른다. 열 때마다 읽으므로 닫힌 사이 바뀐 값도 반영된다.
+        let mode = AppearanceMode(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system
+        switch mode {
+        case .system: panel.appearance = nil
+        case .light: panel.appearance = NSAppearance(named: .aqua)
+        case .dark: panel.appearance = NSAppearance(named: .darkAqua)
+        }
         let session = QuickEntrySession()
         self.session = session
         // 매번 새 NSHostingView: SwiftUI 뷰를 AppKit 창 안에 넣는 다리. 새로 만들어야 입력이 비어 있다.
@@ -136,13 +149,13 @@ final class QuickEntryPanelController {
         let hostingView = NSHostingView(rootView: root)
         panel.contentView = hostingView
         panel.setContentSize(hostingView.fittingSize)
-        position()
+        position(of: panel)
         // key로 만들고 앞으로. NSApp.activate는 부르지 않는다 (쓰던 앱이 앞에 남도록).
         panel.makeKeyAndOrderFront(nil)
     }
 
     /// 마우스가 있는 화면의 가로 가운데, 위에서 1/4 지점에 창의 위쪽을 맞춘다.
-    private func position() {
+    private func position(of panel: QuickEntryPanel) {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
                 ?? NSScreen.main else { return }
@@ -157,7 +170,7 @@ final class QuickEntryPanelController {
     /// 단, 패널 안의 팝오버(날짜·그룹)가 열려 key를 가져간 경우는 닫지 않는다:
     /// 팝오버 창은 이 패널의 자식 창이라 parent가 이 패널이다.
     private func closeIfFocusLeft() {
-        guard panel.isVisible else { return }
+        guard let panel, panel.isVisible else { return }
         let keyWindow = NSApp.keyWindow
         if keyWindow === panel || keyWindow?.parent === panel { return }
         close()

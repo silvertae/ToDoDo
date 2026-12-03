@@ -12,8 +12,8 @@ struct SettingsView: View {
             Section {
                 KeyboardShortcuts.Recorder("단축키", name: .quickEntry)
                 Text("어떤 앱을 쓰고 있든 이 키로 할 일 입력 창을 엽니다.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Typography.caption)
+                    .foregroundStyle(Theme.subtle)
             } header: {
                 Text("Quick Entry")
             }
