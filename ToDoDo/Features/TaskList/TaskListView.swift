@@ -237,11 +237,12 @@ struct TaskListView: View {
         ZStack {
             if let toast = appState.undoToast {
                 let serial = appState.undoToastSerial
-                UndoToastView(message: toastMessage(toast)) {
+                // 저장 실패 알림에는 되돌리기 버튼이 없다(onUndo: nil)
+                UndoToastView(message: toastMessage(toast), onUndo: toast == .saveFailed ? nil : {
                     withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                         appState.undo(groups: groups, in: modelContext)
                     }
-                }
+                })
                 // 번호가 바뀌면 다른 뷰로 본다 → 같은 내용이 연달아 떠도 새로 등장하고 타이머도 새로 시작한다.
                 .id(serial)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
@@ -265,6 +266,7 @@ struct TaskListView: View {
         switch toast {
         case .completed: return "완료함"
         case .deleted: return "삭제함"
+        case .saveFailed: return "저장하지 못했습니다"
         }
     }
 

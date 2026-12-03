@@ -44,8 +44,11 @@ struct ItemSnapshot: Equatable {
 enum ItemDeletion {
     /// 스냅숏을 뜬 뒤 할 일을 지우고 저장한다.
     /// 하위 할 일은 cascade로 함께 지워지고, 이 할 일만 쓰던 태그도 지운다.
+    /// 저장이 실패하면 nil(이때도 컨텍스트에서는 지워진 상태 — 다음 저장이 성공하면 함께 저장된다).
+    /// commit: 저장 동작. 테스트에서 실패를 흉내 내려고 바꿔 끼운다.
     @discardableResult
-    static func delete(_ item: TodoItem, in context: ModelContext) -> ItemSnapshot {
+    static func delete(_ item: TodoItem, in context: ModelContext,
+                       commit: Persistence.Commit = Persistence.commit) -> ItemSnapshot? {
         let snapshot = ItemSnapshot(of: item)
         // 역관계 배열(tag.items)은 갱신 전일 수 있어 믿지 않고, 할 일 전체를 읽어 이 할 일을 뺀 채 센다.
         let others = ((try? context.fetch(FetchDescriptor<TodoItem>())) ?? []).filter { $0 !== item }
@@ -56,14 +59,15 @@ enum ItemDeletion {
         for tag in orphanTags {
             context.delete(tag)
         }
-        save(context)
+        guard Persistence.save(context, commit: commit) else { return nil }
         return snapshot
     }
 
     /// 스냅숏으로 새 할 일을 만들고 저장한 뒤 돌려준다.
     /// 그룹은 `groups`에서 ID로 찾고, 없으면(그새 지워졌으면) 미분류다.
     @discardableResult
-    static func restore(_ snapshot: ItemSnapshot, groups: [TodoGroup], in context: ModelContext) -> TodoItem {
+    static func restore(_ snapshot: ItemSnapshot, groups: [TodoGroup], in context: ModelContext,
+                        commit: Persistence.Commit = Persistence.commit) -> TodoItem {
         let item = TodoItem()
         context.insert(item)
         item.title = snapshot.title
@@ -91,15 +95,8 @@ enum ItemDeletion {
             context.insert(subtask)
             subtask.item = item
         }
-        save(context)
+        // 실패하면 Persistence가 알림을 보내 토스트가 뜬다. 되살린 할 일은 컨텍스트에 남는다.
+        Persistence.save(context, commit: commit)
         return item
-    }
-
-    private static func save(_ context: ModelContext) {
-        do {
-            try context.save()
-        } catch {
-            assertionFailure("저장 실패: \(error)")  // 디버그 빌드에서만 멈춘다
-        }
     }
 }

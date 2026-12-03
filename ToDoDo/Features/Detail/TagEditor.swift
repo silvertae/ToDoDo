@@ -59,12 +59,9 @@ struct TagEditor: View {
         save()
     }
 
+    /// 실패하면 Persistence가 알림을 보내 메인 창에 "저장하지 못했습니다" 토스트가 뜬다.
     private func save() {
-        do {
-            try modelContext.save()
-        } catch {
-            assertionFailure("저장 실패: \(error)")
-        }
+        Persistence.save(modelContext)
     }
 }
 

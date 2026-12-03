@@ -312,6 +312,52 @@ struct AppStateTests {
         #expect(state.undoToastSerial == start + 2)
     }
 
+    @Test func 완료_저장이_실패하면_완료_알림을_띄우지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let order = items.map(\.persistentModelID)
+        let state = makeState()
+        state.commit = failingCommit
+        state.selectedItemID = items[1].persistentModelID
+        state.toggleComplete(items[1], order: order, in: context)
+        if case .completed = state.undoToast { Issue.record("저장 실패인데 완료 알림이 떴다") }
+        // 선택 이동은 그대로 한다
+        #expect(state.selectedItemID == items[2].persistentModelID)
+    }
+
+    @Test func 삭제_저장이_실패하면_삭제_알림을_띄우지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let state = makeState()
+        state.commit = failingCommit
+        state.delete(items[1], order: items.map(\.persistentModelID), groups: [], in: context)
+        if case .deleted = state.undoToast { Issue.record("저장 실패인데 삭제 알림이 떴다") }
+    }
+
+    @Test func 저장_실패_알림은_번호를_늘린다() {
+        let state = makeState()
+        let start = state.undoToastSerial
+        state.showSaveFailure()
+        state.showSaveFailure()
+        #expect(state.undoToast == .saveFailed)
+        #expect(state.undoToastSerial == start + 2)
+    }
+
+    @Test func 저장_실패_알림은_되돌리기로_아무것도_안한다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let state = makeState()
+        state.selectedItemID = items[0].persistentModelID
+        state.showSaveFailure()
+        state.undo(groups: [], in: context)
+        #expect(state.undoToast == nil)
+        #expect(state.selectedItemID == items[0].persistentModelID)
+        #expect(try context.fetch(FetchDescriptor<TodoItem>()).count == 3)
+    }
+
     @Test func 검색_결과를_열면_목록을_옮기고_선택하고_닫는다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext

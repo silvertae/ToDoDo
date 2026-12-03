@@ -82,12 +82,9 @@ private struct DetailContent: View {
         }
     }
 
+    /// 실패하면 Persistence가 알림을 보내 메인 창에 "저장하지 못했습니다" 토스트가 뜬다.
     private func save() {
-        do {
-            try modelContext.save()
-        } catch {
-            assertionFailure("저장 실패: \(error)")
-        }
+        Persistence.save(modelContext)
     }
 
     /// 팝오버 하나(마감·그룹)의 열림을 appState.detailPopover와 잇는다. ⌘D·⌘⇧M 메뉴가 이 값을 바꾼다.
