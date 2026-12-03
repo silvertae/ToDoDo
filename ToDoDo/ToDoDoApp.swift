@@ -8,6 +8,8 @@ struct ToDoDoApp: App {
     private let container: ModelContainer
     /// 전역 단축키(⌃⌥Space)로 여는 Quick Entry 창 담당
     private let quickEntry: QuickEntryPanelController
+    /// 마감 알림 예약 담당. 저장·설정 변경을 지켜보며 알림을 다시 짠다.
+    private let notifier: DeadlineNotifier
 
     // init: 앱이 시작될 때 한 번 불린다. 저장소와 Quick Entry 창 담당을 만들고 단축키를 등록한다.
     init() {
@@ -21,6 +23,9 @@ struct ToDoDoApp: App {
         let controller = QuickEntryPanelController(container: container)
         self.container = container
         self.quickEntry = controller
+        let notifier = DeadlineNotifier(container: container)
+        self.notifier = notifier
+        notifier.start()
         // 다른 앱을 쓰는 중에도 단축키를 떼는 순간 불린다.
         KeyboardShortcuts.onKeyUp(for: .quickEntry) { controller.toggle() }
     }
