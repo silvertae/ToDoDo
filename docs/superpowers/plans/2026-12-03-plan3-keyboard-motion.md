@@ -326,3 +326,24 @@
   - Review Focus 1~5
   - 마우스 없이 하루치 정리: ⌘N → 제목 → ↩ → ↓ → Space → ⌘T → ⌘D → ⌘⇧M
   - 동작 줄이기 켜고 한 번 더
+
+### Task 7: 할 일을 사이드바 그룹으로 끌어 옮기기 (Leo 요청, 최종 리뷰 뒤 추가)
+
+**Files:**
+- Create: `ToDoDo/Logic/ItemDrag.swift`: 끌기 문자열(`"todo-item:"` + 영구 식별자 JSON). `GroupDrag`와 같은 방식이다.
+- Modify: `ToDoDo/Logic/ItemActions.swift`: `moveToGroup(_ item: TodoItem, to group: TodoGroup?) -> Bool`. 이미 그 그룹이면 false를 돌려주고 아무것도 바꾸지 않는다.
+- Modify: `ToDoDo/Features/TaskList/TaskRowView.swift`: 줄에 `.draggable(ItemDrag.payload(for:))`와 끌기 미리보기를 붙인다.
+- Modify: `ToDoDo/Features/Sidebar/SidebarView.swift`: 그룹 줄 `.dropDestination`이 그룹 문자열이면 순서를 바꾸고, 할 일 문자열이면 그룹을 옮긴다. 옮기면 저장하고 `Haptics.tap()`을 부른다.
+- Test: `ToDoDoTests/ItemDragTests.swift`, `ItemActionsTests` 추가분
+
+**동작:**
+- 할 일 줄을 그룹 줄 위로 끌면 그 그룹 줄에 기존과 같은 강조 테두리가 보인다. 놓으면 할 일의 그룹이 바뀐다.
+- 같은 그룹에 놓으면 아무 일도 없다.
+- 오늘·다가오는 일 같은 스마트 목록에는 놓을 수 없다.
+- 그룹 순서를 바꾸는 끌기는 그대로 동작한다.
+- 선택은 그룹 팝오버로 옮길 때와 똑같이 처리하고, 따로 바꾸지 않는다.
+
+**Tests:**
+- `payload → id` 왕복
+- 그룹 문자열은 `ItemDrag.id`에서 nil이 된다
+- `moveToGroup`: 다른 그룹이면 true를 돌려주고 그룹이 바뀐다. 같은 그룹이면 false를 돌려준다.
