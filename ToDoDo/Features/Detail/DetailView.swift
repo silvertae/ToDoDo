@@ -59,6 +59,11 @@ private struct DetailContent: View {
         .onChange(of: item.group) { _, _ in save() }
         .onChange(of: item.whenDate) { _, _ in save() }
         .onChange(of: item.deadline) { _, _ in save() }
+        .onDisappear {
+            // 다른 할 일로 바뀌거나 지워져 이 화면이 사라지면, 열려 있던 팝오버 표시를 지운다
+            // (남겨 두면 다음 할 일의 상세에서 팝오버가 저절로 열린다).
+            if appState.detailPopover != nil { appState.detailPopover = nil }
+        }
         .onAppear {
             // 방금 만든(제목이 빈) 할 일만 바로 제목 입력 칸을 연다.
             // 기존 할 일은 글자로만 보여 줘서, 창이 열릴 때 제목이 자동으로
@@ -75,9 +80,34 @@ private struct DetailContent: View {
         }
     }
 
+    /// 팝오버 하나(마감·그룹)의 열림을 appState.detailPopover와 잇는다. ⌘D·⌘⇧M 메뉴가 이 값을 바꾼다.
+    /// Binding(get:set:): 읽을 때·쓸 때 실행할 코드를 직접 정한 연결.
+    /// 닫히면(false) nil로 되돌리고, 목록이 키보드 포커스를 다시 가져가게 한다.
+    private func popoverBinding(_ kind: AppState.DetailPopover) -> Binding<Bool> {
+        Binding(
+            get: { appState.detailPopover == kind },
+            set: { isOpen in
+                if isOpen {
+                    appState.detailPopover = kind
+                } else if appState.detailPopover == kind {
+                    appState.detailPopover = nil
+                    appState.requestListFocus()
+                }
+            }
+        )
+    }
+
+    /// 제목 편집을 끝내고 목록으로 키보드 포커스를 돌려준다 (↩ 또는 Esc).
+    /// 그러면 바로 ↑↓·Space로 목록을 다룰 수 있다.
+    private func finishTitleEditing() {
+        titleFocused = false
+        isEditingTitle = false
+        appState.requestListFocus()
+    }
+
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: Metrics.s8) {
-            GroupPickerButton(group: $item.group, groups: groups)
+            GroupPickerButton(group: $item.group, groups: groups, isPresented: popoverBinding(.group))
             if isEditingTitle {
                 // axis: .vertical — 긴 제목은 여러 줄로 늘어난다
                 TextField("제목 없음", text: $item.title, axis: .vertical)
@@ -87,7 +117,9 @@ private struct DetailContent: View {
                     .foregroundStyle(Theme.ink)
                     .focused($titleFocused)
                     .onAppear { titleFocused = true }
-                    .onSubmit { titleFocused = false }
+                    .onSubmit { finishTitleEditing() }
+                    // .onExitCommand: 입력 중 Esc. ↩와 같이 편집을 끝낸다.
+                    .onExitCommand { finishTitleEditing() }
                     // 포커스가 빠지면 다시 글자로 보여 준다
                     .onChange(of: titleFocused) { _, focused in
                         if !focused { isEditingTitle = false }
@@ -117,7 +149,8 @@ private struct DetailContent: View {
                 DateFieldButton(
                     title: "마감", date: $item.deadline,
                     today: appState.today, calendar: appState.calendar,
-                    display: appState.dueText.detailDeadline
+                    display: appState.dueText.detailDeadline,
+                    isPresented: popoverBinding(.deadline)
                 )
                 .fontWeight(item.deadline == nil ? .regular : .medium)
             }

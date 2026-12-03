@@ -3,11 +3,17 @@ import SwiftData
 import AppKit
 import Combine  // .receive(on:) 사용
 
-/// 메뉴 명령(⌘N, ⌘1~4, ⌘⇧L)이 부를 동작 묶음. RootView가 만들어 메뉴 쪽으로 넘긴다.
+/// 메뉴 명령(⌘N, ⌘1~4, ⌘⇧L, ⌘T·⌘D·⌘P·⌘⇧M)이 부를 동작 묶음. RootView가 만들어 메뉴 쪽으로 넘긴다.
 struct ShellActions {
     let newItem: () -> Void
     let showList: (SmartList) -> Void
     let toggleAppearance: () -> Void
+    /// 선택된 할 일이 있는지. 없으면 "할 일" 메뉴 항목이 모두 비활성이다.
+    let hasSelection: Bool
+    let sendToToday: () -> Void
+    let editDeadline: () -> Void
+    let togglePin: () -> Void
+    let moveToGroup: () -> Void
 }
 
 extension FocusedValues {
@@ -67,6 +73,15 @@ struct RootView: View {
         }
     }
 
+    /// 선택된 할 일. 지워졌으면 nil.
+    /// model(for:)는 지워진 객체도 돌려줄 수 있어 fetch로 찾는다 (#Predicate: 조건을 코드로 쓰는 매크로).
+    private func selectedItem() -> TodoItem? {
+        guard let id = appState.selectedItemID else { return nil }
+        var descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == id })
+        descriptor.fetchLimit = 1
+        return (try? modelContext.fetch(descriptor))?.first
+    }
+
     private var actions: ShellActions {
         ShellActions(
             newItem: {
@@ -75,7 +90,28 @@ struct RootView: View {
                 }
             },
             showList: { list in appState.sidebar = .smart(list) },
-            toggleAppearance: { appearance = appearance.toggled(current: colorScheme) }
+            toggleAppearance: { appearance = appearance.toggled(current: colorScheme) },
+            hasSelection: selectedItem() != nil,
+            sendToToday: {
+                guard let item = selectedItem() else { return }
+                withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                    appState.sendToToday(item, in: modelContext)
+                }
+            },
+            editDeadline: {
+                guard selectedItem() != nil else { return }
+                appState.detailPopover = .deadline
+            },
+            togglePin: {
+                guard let item = selectedItem() else { return }
+                withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                    appState.togglePin(item, in: modelContext)
+                }
+            },
+            moveToGroup: {
+                guard selectedItem() != nil else { return }
+                appState.detailPopover = .group
+            }
         )
     }
 }
