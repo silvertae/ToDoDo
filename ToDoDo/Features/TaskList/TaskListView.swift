@@ -46,22 +46,27 @@ struct TaskListView: View {
                 .focusEffectDisabled()
                 // onKeyPress: 포커스가 이 뷰(또는 안쪽)에 있을 때만 불린다.
                 // .handled는 키를 여기서 소비, .ignored는 다른 곳(메뉴 단축키 등)으로 넘긴다.
+                // 줄 제목을 고치는 중이면 모든 목록 키를 .ignored로 넘겨 글자 칸이 그대로 받게 한다.
                 .onKeyPress(.downArrow) {
-                    moveSelection(to: KeyboardNavigation.next(after: appState.selectedItemID, in: order), proxy: proxy)
+                    guard !appState.isEditingListTitle else { return .ignored }
+                    return moveSelection(to: KeyboardNavigation.next(after: appState.selectedItemID, in: order), proxy: proxy)
                 }
                 .onKeyPress(.upArrow) {
-                    moveSelection(to: KeyboardNavigation.previous(before: appState.selectedItemID, in: order), proxy: proxy)
+                    guard !appState.isEditingListTitle else { return .ignored }
+                    return moveSelection(to: KeyboardNavigation.previous(before: appState.selectedItemID, in: order), proxy: proxy)
                 }
                 // phases: .down — 누르고 있어도 반복 입력은 받지 않는다(여러 개가 한꺼번에 완료되지 않게).
                 // ↑↓는 반복을 허용해 누르고 있으면 계속 움직인다.
                 .onKeyPress(.space, phases: .down) { _ in
-                    guard let item = selectedItem(in: sections) else { return .ignored }
+                    guard !appState.isEditingListTitle,
+                          let item = selectedItem(in: sections) else { return .ignored }
                     toggleComplete(item, order: order)
                     return .handled
                 }
                 // macOS의 Delete(⌫) 키는 KeyEquivalent.delete다. ⌘와 함께 눌렸을 때만 지운다.
                 .onKeyPress(.delete, phases: .down) { press in
-                    guard press.modifiers.contains(.command),
+                    guard !appState.isEditingListTitle,
+                          press.modifiers.contains(.command),
                           let item = selectedItem(in: sections) else { return .ignored }
                     delete(item, order: order)
                     return .handled
@@ -299,7 +304,7 @@ struct TaskListView: View {
 
 /// 프리뷰용: 그룹 하나를 열고 제목이 같은 할 일을 선택한 상태
 @MainActor
-private func groupPreviewState(group name: String, selecting title: String,
+private func groupPreviewState(group name: String, selecting title: String, editing: Bool = false,
                                in container: ModelContainer) -> AppState {
     let state = AppState()
     let context = container.mainContext
@@ -309,6 +314,7 @@ private func groupPreviewState(group name: String, selecting title: String,
     }
     let items = (try? context.fetch(FetchDescriptor<TodoItem>())) ?? []
     state.selectedItemID = items.first { $0.title == title }?.persistentModelID
+    if editing { state.editingTitleItemID = state.selectedItemID }
     return state
 }
 
@@ -330,4 +336,43 @@ private func groupPreviewState(group name: String, selecting title: String,
         .modelContainer(container)
         .frame(width: 684, height: 300)
         .preferredColorScheme(.dark)
+}
+
+// 선택된 줄의 제목을 그 자리에서 고치는 중 (글자 위치가 일반 상태와 같은지 비교용)
+#Preview("제목 편집 · 일반 · 다크") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포", in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 400)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("제목 편집 · 편집 중 · 다크") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포",
+                                       editing: true, in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 400)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("제목 편집 · 일반 · 라이트") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포", in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 400)
+        .preferredColorScheme(.light)
+}
+
+#Preview("제목 편집 · 편집 중 · 라이트") {
+    let container = PreviewData.makeContainer()
+    TaskListView()
+        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포",
+                                       editing: true, in: container))
+        .modelContainer(container)
+        .frame(width: 684, height: 400)
+        .preferredColorScheme(.light)
 }

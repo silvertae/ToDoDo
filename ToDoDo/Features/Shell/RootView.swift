@@ -111,7 +111,9 @@ struct RootView: View {
             toggleAppearance: { appearance = appearance.toggled(current: colorScheme) },
             // 메뉴 활성 여부는 선택 ID만 본다. 실제 동작은 아래에서 fetch로 다시 확인한다.
             // 검색 창이 열려 있는 동안엔 뒤쪽 목록을 건드리지 않도록 비활성.
-            hasSelection: appState.selectedItemID != nil && !appState.isSearchPresented,
+            // 목록에서 제목을 고치는 중에도 비활성 (⌘T·⌘D·⌘P·⌘⇧M이 글자 칸 대신 할 일을 바꾸지 않게).
+            hasSelection: appState.selectedItemID != nil && !appState.isSearchPresented
+                && !appState.isEditingListTitle,
             sendToToday: {
                 guard let item = selectedItem() else { return }
                 withAnimation(Motion.standard(reduceMotion: reduceMotion)) {

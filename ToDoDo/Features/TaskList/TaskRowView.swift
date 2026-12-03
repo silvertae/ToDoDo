@@ -15,16 +15,26 @@ struct TaskRowView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 제목을 고치는 동안의 글자. 확정할 때만 할 일에 넣는다(Esc면 버린다).
+    @State private var draft = ""
+    // @FocusState: 제목 글자 칸에 커서가 있는지. true로 바꾸면 커서가 들어간다.
+    @FocusState private var titleFieldFocused: Bool
+
+    /// 이 줄의 제목을 그 자리에서 고치는 중인지 (어느 줄인지는 AppState가 하나만 기억한다)
+    private var isEditingTitle: Bool {
+        appState.editingTitleItemID == item.persistentModelID
+    }
 
     var body: some View {
         HStack(spacing: Metrics.s12) {
             checkCircle
             PriorityBars(priority: item.priority)
             VStack(alignment: .leading, spacing: Metrics.s4) {
-                Text(item.displayTitle)
-                    .font(Typography.taskTitle)
-                    .foregroundStyle(item.isCompleted ? Theme.subtle : Theme.ink)
-                    .lineLimit(1)
+                if isEditingTitle {
+                    titleField
+                } else {
+                    titleText
+                }
                 metaLine
             }
             Spacer(minLength: Metrics.s8)
@@ -55,12 +65,75 @@ struct TaskRowView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture {
-            appState.selectedItemID = item.persistentModelID
-            appState.requestListFocus()  // 클릭한 뒤 바로 ↑↓·Space를 쓸 수 있게 목록에 포커스
+        .onTapGesture { select() }
+        // 편집 중에는 끌기를 붙이지 않아 글자 칸 안에서 끌어 글자를 고를 수 있게 한다.
+        .draggableUnlessEditing(!isEditingTitle, payload: ItemDrag.payload(for: item)) { dragPreview }
+    }
+
+    // MARK: - 제목 (보기·편집)
+
+    private var titleText: some View {
+        Text(item.displayTitle)
+            .font(Typography.taskTitle)
+            .foregroundStyle(item.isCompleted ? Theme.subtle : Theme.ink)
+            .lineLimit(1)
+            // 선택된 줄의 제목 위에서만 I자 커서 (누르면 편집된다는 표시). nil이면 기본 화살표.
+            .pointerStyle(isSelected ? .horizontalText : nil)
+            // 제목 글자를 누르면: 선택된 줄이면 편집 시작, 아니면 줄 전체 클릭과 같이 선택만.
+            // 안쪽 탭이 바깥(줄 전체) 탭보다 먼저 잡히므로 줄 탭은 함께 불리지 않는다.
+            .onTapGesture {
+                switch TitleEditing.clickAction(rowIsSelected: isSelected) {
+                case .startEditing: startTitleEditing()
+                case .select: select()
+                }
+            }
+    }
+
+    // 제목과 같은 글꼴·색·자리의 글자 칸. 배경·테두리 없이 커서만 생긴다.
+    private var titleField: some View {
+        TextField("제목 없음", text: $draft)
+            .textFieldStyle(.plain)
+            .font(Typography.taskTitle)
+            .foregroundStyle(item.isCompleted ? Theme.subtle : Theme.ink)
+            .lineLimit(1)
+            .focused($titleFieldFocused)
+            // ↩: 저장. 한글 조합 중 ↩는 글자 확정이라 onSubmit이 불리지 않는다.
+            .onSubmit { finishTitleEditing(save: true, returnFocus: true) }
+            // .onExitCommand: 입력 중 Esc. 원래 제목으로 되돌리고 끝낸다.
+            .onExitCommand { finishTitleEditing(save: false, returnFocus: true) }
+            // 커서가 빠져나가면(다른 곳 클릭) 저장. 포커스는 사용자가 누른 곳에 그대로 둔다.
+            .onChange(of: titleFieldFocused) { _, focused in
+                if !focused { finishTitleEditing(save: true, returnFocus: false) }
+            }
+            // 글자 칸이 나타날 때 지금 제목을 채우고 커서를 넣는다.
+            .onAppear {
+                draft = item.title
+                titleFieldFocused = true
+            }
+            // 편집 중에 줄이 사라지면(⌘1~4로 목록 전환·스크롤로 화면 밖 등) 고치던 제목을 확정한다.
+            // 편집이 정상으로 끝나 사라질 때는 이미 끝난 상태라 아무것도 하지 않는다.
+            .onDisappear { finishTitleEditing(save: true, returnFocus: false) }
+    }
+
+    private func select() {
+        appState.selectedItemID = item.persistentModelID
+        appState.requestListFocus()  // 클릭한 뒤 바로 ↑↓·Space를 쓸 수 있게 목록에 포커스
+    }
+
+    private func startTitleEditing() {
+        appState.editingTitleItemID = item.persistentModelID
+    }
+
+    /// 편집을 끝낸다. 여러 길(↩·Esc·포커스 잃음·사라짐)로 불려도 한 번만 처리한다.
+    /// returnFocus: ↩·Esc일 때만 목록에 포커스를 돌려 ↑↓가 바로 먹게 한다.
+    private func finishTitleEditing(save: Bool, returnFocus: Bool) {
+        guard isEditingTitle else { return }
+        appState.editingTitleItemID = nil
+        // 그사이 할 일이 지워졌으면 건드리지 않는다
+        if save && !item.isDeleted {
+            appState.renameItem(item, to: draft, in: modelContext)
         }
-        // .draggable: 이 줄을 사이드바 그룹 위로 끌 수 있게 한다. 건네는 값은 할 일 식별자 문자열.
-        .draggable(ItemDrag.payload(for: item)) { dragPreview }
+        if returnFocus { appState.requestListFocus() }
     }
 
     // 선택 배경·테두리 모양. 카드 맨 위/아래 줄은 카드의 둥근 모서리를 따라가고, 가운데 줄은 각지다.
@@ -134,6 +207,20 @@ struct TaskRowView: View {
         [groupName, tagText.isEmpty ? nil : tagText]
             .compactMap { $0 }  // nil은 빼고
             .joined(separator: " · ")
+    }
+}
+
+private extension View {
+    /// 조건이 참일 때만 .draggable을 붙인다.
+    /// @ViewBuilder 안의 if/else: 조건에 따라 서로 다른 뷰를 돌려줄 수 있다.
+    @ViewBuilder
+    func draggableUnlessEditing<Preview: View>(_ enabled: Bool, payload: String,
+                                               @ViewBuilder preview: () -> Preview) -> some View {
+        if enabled {
+            draggable(payload, preview: preview)
+        } else {
+            self
+        }
     }
 }
 

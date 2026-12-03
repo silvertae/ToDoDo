@@ -54,6 +54,11 @@ final class AppState {
     var detailPopover: DetailPopover?
     /// ⌘K 검색 창이 떠 있는지.
     var isSearchPresented = false
+    /// 가운데 목록에서 제목을 그 자리에서 고치는 중인 할 일. nil이면 편집 중 아님.
+    /// 편집 중에는 목록 단축키(Space·⌘⌫·↑↓)와 "할 일" 메뉴 단축키를 끈다.
+    var editingTitleItemID: PersistentIdentifier?
+
+    var isEditingListTitle: Bool { editingTitleItemID != nil }
 
     func requestListFocus() {
         listFocusRequest &+= 1  // &+=: 넘쳐도 멈추지 않고 돌아가는 덧셈
@@ -192,6 +197,13 @@ final class AppState {
     func togglePin(_ item: TodoItem, in context: ModelContext) {
         ItemActions.togglePin(item)
         save(context)
+    }
+
+    /// 목록에서 고친 제목을 확정한다. 공백만이면 원래 제목 그대로(저장 안 함).
+    func renameItem(_ item: TodoItem, to raw: String, in context: ModelContext) {
+        if TitleEditing.rename(item, to: raw) {
+            save(context)
+        }
     }
 
     /// ID로 할 일을 찾는다. model(for:)는 지워진 객체를 돌려줄 수 있어 fetch로 찾는다.
