@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 # 1. 버전 읽기 (MARKETING_VERSION)
 VERSION=$(xcodebuild -scheme ToDoDo -configuration Release -showBuildSettings 2>/dev/null \
-  | awk -F' = ' '/^ *MARKETING_VERSION = /{print $2; exit}')
+  | awk -F' = ' '/^ *MARKETING_VERSION = /{ if (v=="") v=$2 } END { print v }')
 if [ -z "$VERSION" ]; then
   echo "MARKETING_VERSION을 읽지 못했습니다." >&2
   exit 1
