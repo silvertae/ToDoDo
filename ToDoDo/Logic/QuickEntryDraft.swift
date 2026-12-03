@@ -18,8 +18,12 @@ struct QuickEntryDraft: Equatable {
     }
 
     /// 할 일을 만들어 저장하고 돌려준다. 제목이 비었으면 아무것도 하지 않고 nil.
+    /// 태그 조회나 저장이 실패하면 이번에 넣은 할 일과 새 태그를 컨텍스트에서 뺀 뒤 오류를 던진다.
+    /// (그래야 다시 ↩를 눌렀을 때 할 일이 두 개 생기지 않는다)
+    /// throws: 이 함수는 오류를 던질 수 있다는 표시. 부르는 쪽은 try를 붙여야 한다.
     @discardableResult
-    func save(groups: [TodoGroup], calendar: Calendar, in context: ModelContext) -> TodoItem? {
+    func save(groups: [TodoGroup], calendar: Calendar, in context: ModelContext,
+              commit: Persistence.Commit = Persistence.commit) throws -> TodoItem? {
         guard canSave else { return nil }
         let item = TodoItem()
         context.insert(item)
@@ -30,11 +34,16 @@ struct QuickEntryDraft: Equatable {
         item.priority = priority
         // 그룹이 그 사이 지워졌으면 목록에 없으므로 미분류(nil)가 된다.
         item.group = groupID.flatMap { id in groups.first { $0.persistentModelID == id } }
-        TagEditing.addTags(from: tagText, to: item, in: context)
+        var createdTags: [TodoTag] = []
         do {
-            try context.save()
+            createdTags = try TagEditing.addTags(from: tagText, to: item, in: context)
+            try commit(context)
         } catch {
-            assertionFailure("저장 실패: \(error)")
+            // context.rollback()은 쓰지 않는다: 메인 창과 같은 mainContext라 메인 창의 저장 전 편집까지 지운다.
+            // 이번에 넣은 것만 뺀다.
+            context.delete(item)
+            for tag in createdTags { context.delete(tag) }
+            throw error  // 받은 오류를 그대로 다시 던진다
         }
         return item
     }
