@@ -84,6 +84,9 @@ struct DateChoiceContent: View {
     let onClear: () -> Void
     /// Esc로 닫을 때
     var onCancel: () -> Void = {}
+    /// 프리뷰 전용: 커서·마우스 올림을 고정해 그릴 날. 앱에서는 nil.
+    var previewCursor: Date? = nil
+    var previewHover: Date? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.s12) {
@@ -92,23 +95,24 @@ struct DateChoiceContent: View {
                     Button(quick.label) {
                         onPick(quick.date(today: today, calendar: calendar))
                     }
-                    .buttonStyle(.plain)
-                    .font(Typography.sidebarItem)
-                    .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, Metrics.s12)
-                    .padding(.vertical, Metrics.s4)
-                    .background(Theme.sel, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
+                    .buttonStyle(QuickChipStyle(textColor: Theme.ink))
                 }
                 Spacer(minLength: 0)
                 if currentDate != nil {
                     Button("지우기", action: onClear)
-                        .buttonStyle(.plain)
-                        .font(Typography.sidebarItem)
-                        .foregroundStyle(Theme.subtle)
+                        .buttonStyle(QuickChipStyle(textColor: Theme.subtle))
                 }
             }
+            // 빠른 선택 줄과 달력을 나누는 얇은 선
+            Rectangle()
+                .fill(Theme.line)
+                .frame(height: 1)
             // 직접 그린 월 달력. 칸을 누르거나 Return을 누르면 onPick이 불린다(같은 날을 다시 골라도).
-            MonthCalendarView(selected: currentDate, today: today, calendar: calendar, onPick: onPick)
+            MonthCalendarView(
+                selected: currentDate, today: today, calendar: calendar,
+                initialCursor: previewCursor, previewHover: previewHover,
+                onPick: onPick
+            )
         }
         .padding(Metrics.s12)
         // .onExitCommand: macOS에서 Esc를 눌렀을 때 불린다.
@@ -123,6 +127,31 @@ struct DateChoiceContent: View {
     }
 }
 
+/// 빠른 선택 버튼 모양: 바탕 sel + 강한 테두리 line2, 모서리 8.
+/// 다크에서는 sel이 팝오버 바탕과 같은 색이라 테두리가 경계를 만든다.
+/// ButtonStyle: 버튼의 겉모양을 한곳에서 정하는 방법. configuration.label이 버튼 글자다.
+private struct QuickChipStyle: ButtonStyle {
+    let textColor: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Typography.sidebarItem)
+            .foregroundStyle(textColor)
+            .padding(.horizontal, Metrics.s12)
+            .padding(.vertical, Metrics.s4)
+            // 누르고 있는 동안만 바탕을 line2로 진하게
+            .background(
+                configuration.isPressed ? Theme.line2 : Theme.sel,
+                in: RoundedRectangle(cornerRadius: Metrics.radiusControl)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Metrics.radiusControl)
+                    .strokeBorder(Theme.line2, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Metrics.radiusControl))
+    }
+}
+
 #Preview("날짜 팝오버") {
     DateChoiceContent(
         currentDate: Date(), today: Date(), calendar: .current,
@@ -131,4 +160,28 @@ struct DateChoiceContent: View {
     .padding(Metrics.s24)
     .background(Theme.panel)
     .preferredColorScheme(.dark)
+}
+
+/// 프리뷰용 고정 날짜
+private func previewDate(_ d: Int) -> Date {
+    Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: d)) ?? Date()
+}
+
+/// 네 상태를 한 화면에: 오늘 3일, 고른 날 9일, 커서 17일, 마우스 22일
+private func stateShowcase() -> some View {
+    DateChoiceContent(
+        currentDate: previewDate(9), today: previewDate(3), calendar: .current,
+        onPick: { _ in }, onClear: {},
+        previewCursor: previewDate(17), previewHover: previewDate(22)
+    )
+    .padding(Metrics.s24)
+    .background(Theme.panel)
+}
+
+#Preview("상태 모음 · 다크") {
+    stateShowcase().preferredColorScheme(.dark)
+}
+
+#Preview("상태 모음 · 라이트") {
+    stateShowcase().preferredColorScheme(.light)
 }
