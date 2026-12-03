@@ -82,10 +82,15 @@ struct GroupChoiceContent: View {
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
+        // .defaultFocus: 이 화면(팝오버 창)이 처음 포커스를 정할 때 여기로 오게 한다.
+        .defaultFocus($focused, true)
         .onAppear {
             // ===: 같은 객체인지 비교 (nil끼리도 같다고 본다)
             highlighted = options.firstIndex(where: { $0 === current }) ?? 0
+            // onAppear는 팝오버 창이 키 입력을 받을 준비(key window)가 되기 전에 불릴 수 있다.
+            // 그때 포커스를 주면 무시되므로, 다음 차례(메인 스레드의 다음 실행)에 한 번 더 준다.
             focused = true
+            Task { @MainActor in focused = true }
         }
         // .onKeyPress: 포커스가 있을 때 특정 키를 받는다. .handled를 돌려주면 시스템 기본 동작(삑 소리 등)을 막는다.
         .onKeyPress(.upArrow) {
@@ -97,6 +102,8 @@ struct GroupChoiceContent: View {
             return .handled
         }
         .onKeyPress(.return) {
+            // 그룹 목록이 바뀌어 번호가 범위를 벗어났으면 아무것도 하지 않는다
+            guard options.indices.contains(highlighted) else { return .ignored }
             onPick(options[highlighted])
             return .handled
         }

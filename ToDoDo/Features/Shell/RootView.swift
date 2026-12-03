@@ -91,7 +91,8 @@ struct RootView: View {
             },
             showList: { list in appState.sidebar = .smart(list) },
             toggleAppearance: { appearance = appearance.toggled(current: colorScheme) },
-            hasSelection: selectedItem() != nil,
+            // 메뉴 활성 여부는 선택 ID만 본다. 실제 동작은 아래에서 fetch로 다시 확인한다.
+            hasSelection: appState.selectedItemID != nil,
             sendToToday: {
                 guard let item = selectedItem() else { return }
                 withAnimation(Motion.standard(reduceMotion: reduceMotion)) {

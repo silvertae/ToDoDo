@@ -39,6 +39,8 @@ private struct DetailContent: View {
     @FocusState private var titleFocused: Bool
     /// 제목을 입력 칸(TextField)으로 보여 줄지. false면 글자(Text)로 보여 주고, 누르면 편집 시작.
     @State private var isEditingTitle = false
+    /// "언제 할지" 팝오버가 열렸는지. 메뉴 단축키가 없어 이 화면 안에서만 기억한다.
+    @State private var isWhenPopoverOpen = false
 
     var body: some View {
         ScrollView {
@@ -97,6 +99,18 @@ private struct DetailContent: View {
         )
     }
 
+    /// "언제 할지" 팝오버 열림. 닫히면 마감·그룹 팝오버처럼 목록이 포커스를 가져가게 한다.
+    private var whenPopoverBinding: Binding<Bool> {
+        Binding(
+            get: { isWhenPopoverOpen },
+            set: { isOpen in
+                let wasOpen = isWhenPopoverOpen
+                isWhenPopoverOpen = isOpen
+                if wasOpen && !isOpen { appState.requestListFocus() }
+            }
+        )
+    }
+
     /// 제목 편집을 끝내고 목록으로 키보드 포커스를 돌려준다 (↩ 또는 Esc).
     /// 그러면 바로 ↑↓·Space로 목록을 다룰 수 있다.
     private func finishTitleEditing() {
@@ -142,7 +156,8 @@ private struct DetailContent: View {
                 DateFieldButton(
                     title: "언제 할지", date: $item.whenDate,
                     today: appState.today, calendar: appState.calendar,
-                    display: appState.dueText.detailWhen
+                    display: appState.dueText.detailWhen,
+                    isPresented: whenPopoverBinding
                 )
             }
             field("마감") {
