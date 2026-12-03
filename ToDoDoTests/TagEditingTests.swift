@@ -75,4 +75,18 @@ struct TagEditingTests {
         #expect(item1.tags?.isEmpty == true)
         #expect(item2.tags?.count == 1)
     }
+
+    @Test func 쉼표로_나눈_태그를_기존_태그와_합친다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = TodoItem()
+        context.insert(item)
+        let deploy = TodoTag()
+        deploy.name = "DEPLOY"
+        context.insert(deploy)
+        TagEditing.addTags(from: "deploy, 배포, 배포, ", to: item, in: context)
+        try context.save()
+        #expect(Set((item.tags ?? []).map(\.name)) == ["DEPLOY", "배포"])
+        #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 2)
+    }
 }

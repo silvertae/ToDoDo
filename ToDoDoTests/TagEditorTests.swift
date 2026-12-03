@@ -9,7 +9,7 @@ struct TagEditorTests {
         let context = container.mainContext
         let item = TodoItem()
         context.insert(item)
-        TagEditor.addTags(from: "a, b, A, ", to: item, in: context)
+        TagEditing.addTags(from: "a, b, A, ", to: item, in: context)
         #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 2)
         #expect(item.sortedTags.map(\.name) == ["a", "b"])
     }
@@ -23,8 +23,8 @@ struct TagEditorTests {
         deploy.name = "배포"
         context.insert(deploy)
         try context.save()
-        TagEditor.addTags(from: "#배포", to: item, in: context)
-        TagEditor.addTags(from: "  배포", to: item, in: context)
+        TagEditing.addTags(from: "#배포", to: item, in: context)
+        TagEditing.addTags(from: "  배포", to: item, in: context)
         #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 1)
         #expect(item.tags?.count == 1)
     }
@@ -34,7 +34,7 @@ struct TagEditorTests {
         let context = container.mainContext
         let item = TodoItem()
         context.insert(item)
-        TagEditor.addTags(from: " , # ,", to: item, in: context)
+        TagEditing.addTags(from: " , # ,", to: item, in: context)
         #expect(try context.fetch(FetchDescriptor<TodoTag>()).isEmpty)
         #expect((item.tags ?? []).isEmpty)
     }
