@@ -16,6 +16,8 @@ enum SidebarSelection: Hashable {
 final class AppState {
     var sidebar: SidebarSelection = .smart(.today)
     var selectedItemID: PersistentIdentifier?
+    /// 방금 만든 할 일의 ID. 상세 화면이 이 ID와 같은 할 일을 열 때만 제목 입력 칸을 연다 (한 번 쓰면 비운다).
+    var titleEditRequestID: PersistentIdentifier?
     var today: Date
     /// 테스트에서는 서울 시간대 달력을 넣는다.
     var calendar: Calendar = .current
@@ -116,6 +118,7 @@ final class AppState {
             assertionFailure("저장 실패: \(error)")  // 디버그 빌드에서만 멈춘다
         }
         selectedItemID = item.persistentModelID
+        titleEditRequestID = item.persistentModelID
         return item
     }
 

@@ -159,6 +159,15 @@ struct AppStateTests {
         #expect(state.selectedItemID == item.persistentModelID)
     }
 
+    @Test func 새_할일을_만들면_제목_편집_요청이_그_할일을_가리킨다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let state = makeState()
+        #expect(state.titleEditRequestID == nil)
+        _ = state.makeNewItem(in: container.mainContext, groups: [], tags: [])
+        #expect(state.titleEditRequestID == state.selectedItemID)
+        #expect(state.titleEditRequestID != nil)
+    }
+
     // MARK: - 완료·삭제 되돌리기
 
     /// a, b, c 세 할 일을 만들어 저장하고 돌려준다.
