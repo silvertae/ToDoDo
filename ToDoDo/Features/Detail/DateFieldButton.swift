@@ -107,25 +107,8 @@ struct DateChoiceContent: View {
                         .foregroundStyle(Theme.subtle)
                 }
             }
-            // Binding(get:set:): 값을 읽고 쓸 때 실행할 코드를 직접 지정한 연결.
-            // 날짜를 고르는 순간(같은 날을 다시 눌러도) onPick이 불린다.
-            DatePicker(
-                "",
-                selection: Binding(
-                    get: { currentDate ?? today },
-                    set: { onPick($0) }
-                ),
-                displayedComponents: .date
-            )
-            .datePickerStyle(.graphical)
-            .labelsHidden()
-            // 선택한 날 색: macOS 달력은 .tint를 무시할 수 있어, 앱 강조색(Assets의
-            // AccentColor를 라벤더로 지정함)과 .tint를 함께 쓴다.
-            .tint(Theme.accent)
-            // 달력 계산을 앱이 쓰는 calendar와 같게 맞춘다 (저장 때 0시 맞추는 쪽과 일치)
-            .environment(\.calendar, calendar)
-            // 팝오버가 달력보다 넓어도 가운데에 둔다
-            .frame(maxWidth: .infinity, alignment: .center)
+            // 직접 그린 월 달력. 칸을 누르거나 Return을 누르면 onPick이 불린다(같은 날을 다시 골라도).
+            MonthCalendarView(selected: currentDate, today: today, calendar: calendar, onPick: onPick)
         }
         .padding(Metrics.s12)
         // .onExitCommand: macOS에서 Esc를 눌렀을 때 불린다.
