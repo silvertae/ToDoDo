@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 import UserNotifications
 
-/// 마감 알림 예약 담당. 저장이나 알림 시각 설정이 바뀔 때마다 대기 알림을 새로 짠다.
+/// 마감 알림 예약 담당. 저장이나 알림 시각 설정이 바뀔 때마다 대기 알림을 계획에 맞춘다(바뀐 것만).
 /// (무엇을 언제 보낼지는 DeadlineReminders.plan이 정하고, 여기서는 시스템에 등록만 한다.)
 final class DeadlineNotifier: NSObject, UNUserNotificationCenterDelegate {
     private let container: ModelContainer
@@ -61,41 +61,57 @@ final class DeadlineNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// 대기 중인 마감 알림을 모두 지우고 계획대로 다시 등록한다.
+    /// 대기 중인 마감 알림을 계획과 비교해 바뀐 것만 지우고 더한다(ReminderSync.diff).
     private func reschedule() async {
         // #Predicate: 저장소에서 조건에 맞는 것만 가져오는 필터(SQL WHERE와 비슷)
         let descriptor = FetchDescriptor<TodoItem>(
             predicate: #Predicate { $0.deadline != nil && $0.completedAt == nil }
         )
-        let items = (try? container.mainContext.fetch(descriptor)) ?? []
+        // 조회가 실패하면 "할 일 없음"으로 보지 않고 기존 예약을 그대로 둔다(알림이 전부 지워지지 않게).
+        let items: [TodoItem]
+        do {
+            items = try container.mainContext.fetch(descriptor)
+        } catch {
+            return
+        }
         let calendar = Calendar.current
         let reminders = DeadlineReminders.plan(
             items: items, now: .now, minutes: Self.currentMinutes(), calendar: calendar
         )
 
         let center = UNUserNotificationCenter.current()
-        // 이 앱이 예약한 마감 알림(id가 "deadline-"으로 시작)만 지운다.
-        let oldIDs = await center.pendingNotificationRequests()
-            .map(\.identifier)
-            .filter { $0.hasPrefix(DeadlineReminders.idPrefix) }
-        // 취소 확인: 이 함수는 scheduleSoon()의 Task 안에서 await되어 취소가 그대로 전달된다.
-        // 새 실행이 이미 지우고 다시 등록한 뒤에 옛 계획으로 요청을 덧붙이지 않도록 멈춘다.
-        guard !Task.isCancelled else { return }
-        center.removePendingNotificationRequests(withIdentifiers: oldIDs)
+        // 지금 대기 중인 알림을 비교용 값으로 옮긴다. 우리 알림(id가 "deadline-")만 골라내는 건 diff가 한다.
+        // `as?`: 달력 트리거가 아니면 nil → 빈 성분이 되어 다시 더해진다.
+        let scheduled = await center.pendingNotificationRequests().map { request in
+            let trigger = request.trigger as? UNCalendarNotificationTrigger
+            return ScheduledReminder(
+                id: request.identifier,
+                title: request.content.title,
+                body: request.content.body,
+                fire: trigger?.dateComponents ?? DateComponents()
+            )
+        }
+        let changes = ReminderSync.diff(planned: reminders, scheduled: scheduled, calendar: calendar)
 
-        for reminder in reminders {
+        // 취소 확인: 이 함수는 scheduleSoon()의 Task 안에서 await되어 취소가 그대로 전달된다.
+        // 새 실행이 이미 반영한 뒤에 옛 계획으로 지우거나 덧붙이지 않도록 멈춘다.
+        guard !Task.isCancelled else { return }
+        // 지우기 먼저: 지울 것은 계획에 없는 것뿐이라 여기서 끊겨도 빠지는 알림이 없고, 대기 한도(64)도 넘지 않는다.
+        if !changes.remove.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: changes.remove)
+        }
+
+        for reminder in changes.add {
             guard !Task.isCancelled else { return }
             let content = UNMutableNotificationContent()
             content.title = reminder.title
             content.body = reminder.body
             content.sound = .default
-            // 달력 성분(연·월·일·시·분)이 맞는 순간 한 번 울린다.
-            let components = calendar.dateComponents(
-                [.year, .month, .day, .hour, .minute], from: reminder.fireDate
-            )
+            // 달력 성분(연·월·일·시·분)이 맞는 순간 한 번 울린다. 같은 id가 이미 있으면 시스템이 바꿔 끼운다.
+            let components = ReminderSync.fireComponents(for: reminder, calendar: calendar)
             let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
             let request = UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger)
-            // 권한이 없으면 실패할 수 있지만 무시한다(나중에 허용하면 다음 예약부터 동작).
+            // 권한이 없으면 실패할 수 있지만 무시한다. 빠진 알림은 다음 동기화 때 diff가 다시 더한다.
             try? await center.add(request)
         }
     }

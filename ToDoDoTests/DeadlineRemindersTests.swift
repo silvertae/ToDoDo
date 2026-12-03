@@ -120,4 +120,53 @@ struct DeadlineRemindersTests {
         let d = DeadlineReminders.date(fromMinutes: 540, on: day(2026, 12, 3, hour: 15), calendar: testCalendar)
         #expect(d == day(2026, 12, 3, hour: 9))
     }
+    // MARK: - 서머타임 (뉴욕). 0시 + n분이 아니라 '그날의 시·분'으로 계산해야 한다.
+
+    /// 뉴욕 시각의 (시, 분)
+    private func nyHourMinute(_ date: Date) -> (Int, Int) {
+        let c = nyCalendar.dateComponents([.hour, .minute], from: date)
+        return (c.hour ?? -1, c.minute ?? -1)
+    }
+
+    private func nyDay(_ y: Int, _ m: Int, _ d: Int, hour: Int = 0) -> Date {
+        nyCalendar.date(from: DateComponents(year: y, month: m, day: d, hour: hour))!
+    }
+
+    @Test func 봄_서머타임_시작일도_설정_시각() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = [make(context, "A", deadline: nyDay(2027, 3, 14))]
+        let result = DeadlineReminders.plan(items: items, now: nyDay(2027, 3, 13),
+                                            minutes: 540, calendar: nyCalendar)
+        #expect(result.count == 1)
+        #expect(nyHourMinute(result[0].fireDate) == (9, 0))
+    }
+
+    @Test func 가을_서머타임_끝나는날도_설정_시각() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = [make(context, "A", deadline: nyDay(2027, 11, 7))]
+        let result = DeadlineReminders.plan(items: items, now: nyDay(2027, 11, 6),
+                                            minutes: 540, calendar: nyCalendar)
+        #expect(result.count == 1)
+        #expect(nyHourMinute(result[0].fireDate) == (9, 0))
+    }
+
+    @Test func 없는_시각은_다음_시각으로() throws {
+        // 2027-03-14 뉴욕은 2:00 → 3:00으로 건너뛰어 2:30이 없다.
+        // bySettingHour의 기본 동작(.nextTime)은 3:30이 아니라 '다음에 있는 시각' 3:00을 준다(swift 스크립트로 확인).
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = [make(context, "A", deadline: nyDay(2027, 3, 14))]
+        let result = DeadlineReminders.plan(items: items, now: nyDay(2027, 3, 13),
+                                            minutes: 150, calendar: nyCalendar)
+        #expect(result.count == 1)
+        #expect(nyHourMinute(result[0].fireDate) == (3, 0))
+        #expect(nyCalendar.isDate(result[0].fireDate, inSameDayAs: nyDay(2027, 3, 14)))
+    }
+
+    @Test func 분_변환_서머타임() {
+        let d = DeadlineReminders.date(fromMinutes: 540, on: nyDay(2027, 3, 14, hour: 15), calendar: nyCalendar)
+        #expect(nyHourMinute(d) == (9, 0))
+    }
 }
