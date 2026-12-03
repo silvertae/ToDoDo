@@ -70,7 +70,9 @@ private struct DetailContent: View {
             // 방금 만든(제목이 빈) 할 일만 바로 제목 입력 칸을 연다.
             // 기존 할 일은 글자로만 보여 줘서, 창이 열릴 때 제목이 자동으로
             // 포커스·전체 선택되는 일(macOS가 첫 입력 칸에 포커스를 줌)을 막는다.
-            isEditingTitle = item.title.isEmpty
+            // ⌘N·새 할 일 버튼으로 막 만든 할 일일 때만 연다 (예전 제목 없는 할 일은 목록 포커스 유지).
+            isEditingTitle = (appState.titleEditRequestID == item.persistentModelID)
+            appState.titleEditRequestID = nil  // 한 번 쓰면 비워서 다시 선택해도 열리지 않게 한다
         }
     }
 
