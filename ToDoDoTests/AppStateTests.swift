@@ -259,4 +259,20 @@ struct AppStateTests {
         state.requestListFocus()
         #expect(state.listFocusRequest != before)
     }
+
+    @Test func 같은_내용의_알림이_다시_떠도_번호는_늘어난다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeThree(in: context)
+        let order = items.map(\.persistentModelID)
+        let state = makeState()
+        let start = state.undoToastSerial
+        state.toggleComplete(items[0], order: order, in: context)
+        #expect(state.undoToastSerial == start + 1)
+        // 완료 취소는 알림을 띄우지 않으므로 번호도 그대로
+        state.toggleComplete(items[0], order: order, in: context)
+        #expect(state.undoToastSerial == start + 1)
+        state.delete(items[1], order: order, groups: [], in: context)
+        #expect(state.undoToastSerial == start + 2)
+    }
 }

@@ -44,6 +44,9 @@ final class AppState {
     }
 
     var undoToast: UndoToast?
+    /// 알림을 새로 띄울 때마다 1씩 늘린다. 같은 내용의 알림이 연달아 떠도
+    /// 화면이 "새 알림"으로 알아보고 5초 타이머를 다시 시작하게 하는 번호다.
+    var undoToastSerial: Int = 0
     /// 값이 바뀌면 목록이 키보드 포커스를 가져간다. 숫자 자체는 의미 없고 "바뀌었다"는 신호다.
     var listFocusRequest: Int = 0
     var detailPopover: DetailPopover?
@@ -123,12 +126,13 @@ final class AppState {
     func toggleComplete(_ item: TodoItem, order: [PersistentIdentifier], in context: ModelContext) {
         let id = item.persistentModelID
         if selectedItemID == id {
-            selectedItemID = nextSelection(removing: id, from: order)
+            selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
         }
         let stamp = ItemActions.toggleComplete(item, now: Date())
         save(context)
         if let stamp {
             undoToast = .completed(itemID: id, stamp: stamp)
+            undoToastSerial &+= 1
         }
     }
 
@@ -137,10 +141,11 @@ final class AppState {
     func delete(_ item: TodoItem, order: [PersistentIdentifier], groups: [TodoGroup], in context: ModelContext) {
         let id = item.persistentModelID
         if selectedItemID == id {
-            selectedItemID = nextSelection(removing: id, from: order)
+            selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
         }
         let snapshot = ItemDeletion.delete(item, in: context)
         undoToast = .deleted(snapshot)
+        undoToastSerial &+= 1
     }
 
     /// 마지막 완료·삭제를 되돌리고 알림을 닫는다.
@@ -169,15 +174,6 @@ final class AppState {
     func togglePin(_ item: TodoItem, in context: ModelContext) {
         ItemActions.togglePin(item)
         save(context)
-    }
-
-    /// 줄 하나가 목록에서 빠질 때 다음 선택: 다음 줄, 없으면 이전 줄, 없으면 nil.
-    /// TODO(작업 3): KeyboardNavigation.selectionAfterRemoving으로 바꾸고 이 함수를 지운다.
-    private func nextSelection(removing id: PersistentIdentifier, from order: [PersistentIdentifier]) -> PersistentIdentifier? {
-        guard let index = order.firstIndex(of: id) else { return nil }
-        if index + 1 < order.count { return order[index + 1] }
-        if index > 0 { return order[index - 1] }
-        return nil
     }
 
     /// ID로 할 일을 찾는다. model(for:)는 지워진 객체를 돌려줄 수 있어 fetch로 찾는다.
