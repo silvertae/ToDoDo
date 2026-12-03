@@ -41,6 +41,7 @@ struct TaskListView: View {
                 // 목록이 키 입력을 받을 수 있게 한다. 다른 곳의 글자 칸에 포커스가 있으면 키는 그쪽으로 간다.
                 // 알림이 떠 있는 동안 스크롤 끝에 여백을 둬 마지막 줄을 가리지 않게 한다.
                 .contentMargins(.bottom, appState.undoToast == nil ? 0 : Metrics.s32 + Metrics.s16, for: .scrollContent)
+                .contentMargins(.trailing, Metrics.s8, for: .scrollIndicators)
                 .animation(Motion.standard(reduceMotion: reduceMotion), value: appState.undoToast == nil)
                 .focusable()
                 .focused($isListFocused)

@@ -37,6 +37,7 @@ struct ShortcutHintBar: View {
             row(dropping: [.theme])
             row(dropping: [.theme, .quickEntry])
             row(dropping: [.theme, .quickEntry, .pin])
+            row(dropping: [.theme, .quickEntry, .pin], compact: true)
         }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: completedToday)
         .foregroundStyle(Theme.subtle)
@@ -49,8 +50,8 @@ struct ShortcutHintBar: View {
         }
     }
 
-    private func row(dropping dropped: Set<Droppable>) -> some View {
-        HStack(spacing: Metrics.s16) {
+    private func row(dropping dropped: Set<Droppable>, compact: Bool = false) -> some View {
+        HStack(spacing: compact ? Metrics.s8 : Metrics.s16) {
             ForEach(hints(dropping: dropped), id: \.key) { hint in
                 HStack(spacing: Metrics.s4) {
                     Text(hint.key).font(Typography.mono)
@@ -64,7 +65,8 @@ struct ShortcutHintBar: View {
                     .font(Typography.caption)
                     // 숫자가 굴러가며 바뀐다 (animation 안에서만 동작)
                     .contentTransition(.numericText())
-                    .fixedSize()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: !compact, vertical: true)
             }
         }
     }

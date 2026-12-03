@@ -50,7 +50,7 @@ struct ToDoDoApp: App {
             RootView()
         }
         .modelContainer(container)
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         // .commands: 메뉴 막대에 명령(단축키 포함)을 추가한다.
         .commands { ShellCommands() }
 

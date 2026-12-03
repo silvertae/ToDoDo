@@ -6,57 +6,49 @@ struct MainPaneSplit: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
-        VStack(spacing: 0) {
-            controls
-            GeometryReader { geometry in
-                let available = geometry.size.width
-                let widths = layout.widths(in: available)
-                HStack(spacing: 0) {
-                    pane(SidebarView(), width: widths[.sidebar])
-                    if let width = widths[.sidebar], layout.visible.count > 1 {
-                        divider(for: .sidebar, width: width, in: available)
-                    }
-                    pane(TaskListView(onAddItem: addItem, isVisible: widths[.list] != nil), width: widths[.list])
-                    if widths[.list] != nil, let width = widths[.detail] {
-                        divider(for: .detail, width: width, in: available)
-                    }
-                    pane(DetailView(), width: widths[.detail])
+        GeometryReader { geometry in
+            let available = geometry.size.width
+            let widths = layout.widths(in: available)
+            HStack(spacing: 0) {
+                pane(SidebarView(), width: widths[.sidebar])
+                if let width = widths[.sidebar], layout.visible.count > 1 {
+                    divider(for: .sidebar, width: width, in: available)
                 }
+                pane(TaskListView(onAddItem: addItem, isVisible: widths[.list] != nil), width: widths[.list])
+                if widths[.list] != nil, let width = widths[.detail] {
+                    divider(for: .detail, width: width, in: available)
+                }
+                pane(DetailView(), width: widths[.detail])
             }
         }
         .frame(minWidth: layout.minimumWidth)
         .background(Theme.bg)
+        .toolbar {
+            ToolbarSpacer(.flexible, placement: .primaryAction)
+            ToolbarItemGroup(placement: .primaryAction) { controls }
+        }
     }
 
     private var controls: some View {
-        HStack(spacing: Metrics.s4) {
-            Spacer()
-            ForEach(MainPane.allCases, id: \.self) { pane in
-                let isVisible = layout.visible.contains(pane)
-                let label = "\(pane.title) \(isVisible ? "접기" : "펼치기")"
-                Button {
-                    layout.toggle(pane)
-                    if pane == .detail, isVisible {
-                        appState.detailPopover = nil
-                        if layout.visible.contains(.list) { appState.requestListFocus() }
-                    }
-                    if pane == .list, !isVisible { appState.requestListFocus() }
-                } label: {
-                    Image(systemName: pane.symbol)
-                        .foregroundStyle(isVisible ? Theme.ink : Theme.subtle)
-                        .frame(width: Metrics.s32, height: Metrics.s24)
-                        .background(isVisible ? Theme.sel : .clear,
-                                    in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
+        ForEach(MainPane.allCases, id: \.self) { pane in
+            let isVisible = layout.visible.contains(pane)
+            let label = "\(pane.title) \(isVisible ? "접기" : "펼치기")"
+            Button {
+                layout.toggle(pane)
+                if pane == .detail, isVisible {
+                    appState.detailPopover = nil
+                    if layout.visible.contains(.list) { appState.requestListFocus() }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(label)
-                .help(label)
-                .disabled(!layout.canToggle(pane))
+                if pane == .list, !isVisible { appState.requestListFocus() }
+            } label: {
+                Label(label, systemImage: pane.symbol)
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(isVisible ? Theme.ink : Theme.subtle)
             }
+            .help(label)
+            .accessibilityAddTraits(isVisible ? .isSelected : [])
+            .disabled(!layout.canToggle(pane))
         }
-        .padding(.horizontal, Metrics.s12)
-        .padding(.vertical, Metrics.s4)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     // 접어도 목록 선택·스크롤·편집 상태가 유지되도록 뷰를 계층에 남긴다.

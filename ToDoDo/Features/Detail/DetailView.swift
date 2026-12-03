@@ -189,7 +189,7 @@ private struct DetailContent: View {
                 )
                 .fontWeight(item.deadline == nil ? .regular : .medium)
             }
-            field("중요도") { PriorityPicker(priority: $item.priority) }
+            field("중요도", alignment: .top) { PriorityPicker(priority: $item.priority) }
             // 칩이 여러 줄로 늘어날 수 있어 라벨을 위쪽에 맞춘다
             field("태그", alignment: .top) {
                 TagEditor(item: item)

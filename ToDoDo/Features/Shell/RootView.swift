@@ -169,3 +169,11 @@ struct RootView: View {
         .modelContainer(container)
         .frame(width: 684, height: 640)
 }
+
+#Preview("좁은 3단 창") {
+    let container = PreviewData.makeContainer()
+    RootView(appState: PreviewData.sampleState(in: container))
+        .modelContainer(container)
+        .preferredColorScheme(.dark)
+        .frame(width: PaneLayout().minimumWidth, height: 420)
+}
