@@ -1,0 +1,124 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import ToDoDo
+
+@MainActor
+struct TaskReorderTests {
+    @Test func 첫_행과_마지막_행_사이에서_이동하고_순서를_저장한다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeItems(in: context)
+        #expect(TaskReorder.move(items[0].persistentModelID, relativeTo: items[2].persistentModelID,
+                                 placement: .after, in: .unclassified, context: context))
+        #expect(TodoSort.inGroup(items).map(\.title) == ["B", "C", "A"])
+        #expect(TaskReorder.move(items[0].persistentModelID, relativeTo: items[1].persistentModelID,
+                                 placement: .before, in: .unclassified, context: context))
+        #expect(TodoSort.inGroup(items).map(\.title) == ["A", "B", "C"])
+    }
+
+    @Test func 사용자_그룹에서만_수동_순서를_표시한다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeItems(in: context)
+        let group = TodoGroup()
+        context.insert(group)
+        items[0].group = group
+        items[1].group = group
+        try context.save()
+
+        #expect(TaskReorder.move(items[1].persistentModelID, relativeTo: items[0].persistentModelID,
+                                 placement: .before, in: .group(group.persistentModelID), context: context))
+        let rules = ListRules(today: .now, calendar: .current)
+        #expect(rules.items(in: group, from: items).map(\.title) == ["B", "A"])
+        #expect(rules.items(in: nil, from: items).map(\.title) == ["C"])
+        #expect(items[2].manualOrder == nil)
+    }
+
+    @Test func 무효한_드롭은_순서를_저장하지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeItems(in: context)
+        let a = items[0].persistentModelID
+        let b = items[1].persistentModelID
+        var saves = 0
+        let commit: Persistence.Commit = { _ in saves += 1 }
+        #expect(!TaskReorder.move(a, relativeTo: a, placement: .after, in: .unclassified, context: context, commit: commit))
+        #expect(!TaskReorder.move(a, relativeTo: b, placement: .before, in: .unclassified, context: context, commit: commit))
+        items[1].isPinned = true
+        #expect(!TaskReorder.move(a, relativeTo: b, placement: .after, in: .unclassified, context: context, commit: commit))
+        items[1].isPinned = false
+        items[1].deletedAt = .now
+        #expect(!TaskReorder.move(a, relativeTo: b, placement: .after, in: .unclassified, context: context, commit: commit))
+        items[1].deletedAt = nil
+        let group = TodoGroup()
+        context.insert(group)
+        items[1].group = group
+        #expect(!TaskReorder.move(a, relativeTo: b, placement: .after, in: .unclassified, context: context, commit: commit))
+        #expect(saves == 0)
+        #expect(items.allSatisfy { $0.manualOrder == nil })
+    }
+
+    @Test func 저장_실패는_이전_순서값을_복구한다() throws {
+        enum SaveError: Error { case failed }
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeItems(in: context)
+        items[0].manualOrder = 4
+        items[0].notes = "다른 편집"
+        #expect(!TaskReorder.move(items[0].persistentModelID, relativeTo: items[2].persistentModelID,
+                                  placement: .after, in: .unclassified, context: context,
+                                  commit: { _ in throw SaveError.failed }))
+        #expect(items.map(\.manualOrder) == [4, nil, nil])
+        #expect(items[0].notes == "다른 편집")
+    }
+
+    @Test func 완료와_휴지통에서_돌아오면_이전_위치로_복원된다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeItems(in: context, titles: ["A", "B", "C", "D"])
+        items[1].completedAt = .now
+        items[2].deletedAt = .now
+        #expect(TaskReorder.move(items[3].persistentModelID, relativeTo: items[0].persistentModelID,
+                                 placement: .before, in: .unclassified, context: context))
+        items[1].completedAt = nil
+        items[2].deletedAt = nil
+        let added = TodoItem()
+        added.title = "E"
+        added.deadline = .distantPast
+        #expect(TodoSort.inGroup(items + [added]).map(\.title) == ["D", "B", "C", "A", "E"])
+        #expect(TodoSort.sorted(items + [added]).first === added)
+    }
+
+    @Test func 그룹과_고정_구간을_바꾸면_기존_순서값을_지운다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = try #require(makeItems(in: context).first)
+        let group = TodoGroup()
+        context.insert(group)
+        item.manualOrder = 3
+        ItemActions.togglePin(item)
+        #expect(item.manualOrder == nil)
+        item.manualOrder = 2
+        #expect(ItemActions.moveToGroup(item, to: group))
+        #expect(item.manualOrder == nil)
+        item.manualOrder = 1
+        try context.save()
+        GroupEditing.delete(group, in: context)
+        try context.save()
+        #expect(item.group == nil)
+        #expect(item.manualOrder == nil)
+    }
+
+    private func makeItems(in context: ModelContext, titles: [String] = ["A", "B", "C"]) throws -> [TodoItem] {
+        let items = titles.enumerated().map { index, title in
+            let item = TodoItem()
+            item.title = title
+            item.createdAt = Date(timeIntervalSince1970: Double(index))
+            context.insert(item)
+            return item
+        }
+        try context.save()
+        return items
+    }
+}

@@ -19,6 +19,7 @@ final class TodoItem {
     var subtasks: [Subtask]? = []
     var deletedAt: Date?
     var completedAt: Date?
+    var manualOrder: Int?
     var createdAt: Date = Date()
 
     init() {}

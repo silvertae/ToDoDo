@@ -25,6 +25,7 @@ enum GroupEditing {
 
     /// 그룹만 지운다. 할 일은 남고 미분류가 된다(.nullify).
     static func delete(_ group: TodoGroup, in context: ModelContext) {
+        for item in group.items ?? [] { item.manualOrder = nil }
         context.delete(group)
     }
 }

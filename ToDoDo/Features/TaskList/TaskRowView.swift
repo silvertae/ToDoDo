@@ -12,6 +12,7 @@ struct TaskRowView: View {
     var roundsTop = false
     /// 카드의 맨 아래 줄이면 true: 선택 모양의 아래쪽 두 모서리를 둥글게 한다
     var roundsBottom = false
+    var reorderProvider: (() -> NSItemProvider)?
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -72,7 +73,8 @@ struct TaskRowView: View {
         .contentShape(Rectangle())
         .onTapGesture { select() }
         // 편집 중에는 끌기를 붙이지 않아 글자 칸 안에서 끌어 글자를 고를 수 있게 한다.
-        .draggableUnlessEditing(!isEditingTitle, payload: ItemDrag.payload(for: item)) { dragPreview }
+        .taskDraggable(!isEditingTitle, payload: ItemDrag.payload(for: item),
+                           reorderProvider: reorderProvider) { dragPreview }
     }
 
     // MARK: - 제목 (보기·편집)
@@ -219,12 +221,15 @@ private extension View {
     /// 조건이 참일 때만 .draggable을 붙인다.
     /// @ViewBuilder 안의 if/else: 조건에 따라 서로 다른 뷰를 돌려줄 수 있다.
     @ViewBuilder
-    func draggableUnlessEditing<Preview: View>(_ enabled: Bool, payload: String,
-                                               @ViewBuilder preview: () -> Preview) -> some View {
-        if enabled {
-            draggable(payload, preview: preview)
-        } else {
+    func taskDraggable<Preview: View>(_ enabled: Bool, payload: String,
+                                      reorderProvider: (() -> NSItemProvider)?,
+                                      @ViewBuilder preview: () -> Preview) -> some View {
+        if !enabled {
             self
+        } else if let reorderProvider {
+            onDrag(reorderProvider, preview: preview)
+        } else {
+            draggable(payload, preview: preview)
         }
     }
 }

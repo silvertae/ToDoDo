@@ -32,10 +32,12 @@ enum ItemActions {
         // === : 같은 객체인지 비교 (둘 다 nil이어도 같은 것으로 본다)
         if item.group === group { return false }
         item.group = group
+        item.manualOrder = nil
         return true
     }
 
     static func togglePin(_ item: TodoItem) {
         item.isPinned.toggle()
+        item.manualOrder = nil
     }
 }

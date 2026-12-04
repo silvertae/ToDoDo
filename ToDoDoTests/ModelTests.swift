@@ -10,10 +10,11 @@ struct ModelTests {
         try AppSchema.makeContainer(inMemory: true)
     }
 
-    @Test func 스키마_버전은_2_0_0() {
+    @Test func 스키마_버전은_3_0_0() {
         #expect(SchemaV1.versionIdentifier == Schema.Version(1, 0, 0))
         #expect(SchemaV2.versionIdentifier == Schema.Version(2, 0, 0))
-        #expect(AppMigrationPlan.schemas.count == 2)
+        #expect(SchemaV3.versionIdentifier == Schema.Version(3, 0, 0))
+        #expect(AppMigrationPlan.schemas.count == 3)
     }
 
     @Test func 디스크_저장소를_다시_열어도_데이터가_남는다() throws {
@@ -61,18 +62,51 @@ struct ModelTests {
         }
 
         do {
-            let v2 = try AppSchema.makeContainer(url: url)
-            let item = try #require(v2.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
+            let upgraded = try AppSchema.makeContainer(url: url)
+            let item = try #require(upgraded.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
             #expect(item.title == "기존 할 일")
             #expect(item.group?.name == "기존 그룹")
             #expect(item.tags?.map(\.name) == ["기존 태그"])
             #expect(item.subtasks?.map(\.title) == ["기존 하위 할 일"])
             #expect(item.deletedAt == nil)
-            #expect(ItemDeletion.moveToTrash(item, in: v2.mainContext))
+            #expect(item.manualOrder == nil)
+            #expect(ItemDeletion.moveToTrash(item, in: upgraded.mainContext))
         }
         let reopened = try AppSchema.makeContainer(url: url)
         let item = try #require(reopened.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
         #expect(item.deletedAt != nil)
+    }
+
+    @Test func V2_휴지통을_옮기고_수동_순서를_다시_읽는다() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("v2.store")
+        let trashedAt = Date(timeIntervalSince1970: 1000)
+
+        do {
+            let schema = Schema(versionedSchema: SchemaV2.self)
+            let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+            let item = SchemaV2.TodoItem()
+            item.title = "V2 할 일"
+            item.deletedAt = trashedAt
+            container.mainContext.insert(item)
+            try container.mainContext.save()
+        }
+
+        do {
+            let container = try AppSchema.makeContainer(url: url)
+            let item = try #require(container.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
+            #expect(item.title == "V2 할 일")
+            #expect(item.deletedAt == trashedAt)
+            #expect(item.manualOrder == nil)
+            item.manualOrder = 2
+            try container.mainContext.save()
+        }
+
+        let reopened = try AppSchema.makeContainer(url: url)
+        let item = try #require(reopened.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
+        #expect(item.manualOrder == 2)
     }
 
     @Test func 빈_제목은_제목_없음으로_보인다() {

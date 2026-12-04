@@ -15,6 +15,8 @@ struct TaskListView: View {
     /// 목록이 키보드 포커스를 가졌는지. @FocusState: 포커스를 읽고 바꿀 수 있는 상태.
     @FocusState private var isListFocused: Bool
     @State private var confirmsEmptyTrash = false
+    @State private var draggedRow: DraggedTaskRow?
+    @State private var insertion: TaskListInsertion?
     @State private var trashSelection: Set<PersistentIdentifier> = []
 
     private var isTrash: Bool { appState.sidebar == .smart(.trash) }
@@ -115,11 +117,17 @@ struct TaskListView: View {
         .onChange(of: trashed.map(\.persistentModelID)) { _, ids in
             trashSelection.formIntersection(ids)
         }
-        .onChange(of: isVisible) { if !isVisible { isListFocused = false } }
+        .onChange(of: isVisible) {
+            if !isVisible {
+                isListFocused = false
+                clearReorderDrag()
+            }
+        }
         // 목록(사이드바)이 바뀌면 새 목록에 보이지 않는 선택을 푼다 (⌘1~4·사이드바 클릭·그룹 만들기/지우기 모두).
         // onChange 안의 order는 새 목록으로 다시 그린 이번 body의 값이다.
         // 제목 편집 상태는 여기서 건드리지 않는다: 편집하던 줄이 사라지면 그 줄의 onDisappear가 제목을 저장하고 편집을 끝낸다.
         .onChange(of: appState.sidebar) {
+            clearReorderDrag()
             trashSelection.removeAll()
             let kept = KeyboardNavigation.selectionAfterListChange(appState.selectedItemID, in: order)
             if kept != appState.selectedItemID { appState.selectedItemID = kept }  // 바뀔 때만 써서 불필요한 다시 그리기를 막는다
@@ -241,6 +249,7 @@ struct TaskListView: View {
         let bottomID = visible.last?.items.last?.persistentModelID
         // 선택 줄 바로 위·아래 구분선은 숨긴다 (라벤더 테두리에 회색 선이 붙어 겹선이 되지 않게).
         // 구분선은 "줄 뒤"에 그리므로 선택 줄 자신과 바로 위 줄의 구분선이 대상이다.
+        let canReorder = TaskReorder.supports(appState.sidebar)
         let selectedID = appState.selectedItemID
         let aboveSelectedID = Self.rowAbove(selectedID, in: visible)
         // LazyVStack: 화면에 보이는 줄만 만든다 (할 일이 많아도 빠르게)
@@ -261,9 +270,17 @@ struct TaskListView: View {
                                 isSelected: appState.selectedItemID == id,
                                 order: order,
                                 roundsTop: id == topID,
-                                roundsBottom: id == bottomID)
+                                roundsBottom: id == bottomID,
+                                reorderProvider: canReorder ? { beginReorderDrag(item) } : nil)
+                        .modifier(TaskRowDropTarget(
+                            enabled: canReorder, targetID: id, insertion: $insertion,
+                            canDrop: { canDrop(on: item) },
+                            move: { finishReorderDrag(on: id, placement: $0) }
+                        ))
                         .id(id)  // scrollTo가 찾을 이름표
-                        .contextMenu { rowMenu(item, order: order) }
+                        .contextMenu {
+                            rowMenu(item, order: order, siblings: canReorder ? section.items : nil)
+                        }
                         // 줄이 빠질 때(완료 등)는 서서히 사라진다. 높이 변화는 withAnimation이 맡는다.
                         .transition(.opacity)
                     // 줄 사이 구분선. 맨 아래 줄 뒤에는 카드 테두리가 있으니 그리지 않는다.
@@ -301,9 +318,44 @@ struct TaskListView: View {
         return nil
     }
 
+    private func beginReorderDrag(_ item: TodoItem) -> NSItemProvider {
+        insertion = nil
+        draggedRow = DraggedTaskRow(id: item.persistentModelID, selection: appState.sidebar, isPinned: item.isPinned)
+        return TaskRowDropTarget.provider(for: item)
+    }
+
+    private func canDrop(on item: TodoItem) -> Bool {
+        guard let draggedRow else { return false }
+        return isVisible && !appState.isEditingListTitle && draggedRow.selection == appState.sidebar
+            && draggedRow.id != item.persistentModelID && draggedRow.isPinned == item.isPinned
+            && TaskReorder.active(item)
+    }
+
+    private func finishReorderDrag(on target: PersistentIdentifier, placement: TaskReorder.Placement) -> Bool {
+        defer { clearReorderDrag() }
+        guard let draggedRow, draggedRow.selection == appState.sidebar else { return false }
+        return reorder(draggedRow.id, relativeTo: target, placement: placement)
+    }
+
+    private func clearReorderDrag() {
+        draggedRow = nil
+        insertion = nil
+    }
+
+    @discardableResult
+    private func reorder(_ source: PersistentIdentifier, relativeTo target: PersistentIdentifier,
+                         placement: TaskReorder.Placement) -> Bool {
+        let moved = withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+            TaskReorder.move(source, relativeTo: target, placement: placement,
+                             in: appState.sidebar, context: modelContext)
+        }
+        if moved { Haptics.tap() }
+        return moved
+    }
+
     // 줄 오른쪽 클릭 메뉴. 단축키는 달지 않는다(메뉴 명령·글자 칸과 겹치지 않게).
     @ViewBuilder
-    private func rowMenu(_ item: TodoItem, order: [PersistentIdentifier]) -> some View {
+    private func rowMenu(_ item: TodoItem, order: [PersistentIdentifier], siblings: [TodoItem]?) -> some View {
         Button(item.isCompleted ? "완료 취소" : "완료") {
             toggleComplete(item, order: order)
         }
@@ -316,6 +368,23 @@ struct TaskListView: View {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                 appState.togglePin(item, in: modelContext)
             }
+        }
+        if let siblings {
+            let preceding = siblings.prefix(while: { $0 !== item }).last
+            let following = siblings.drop(while: { $0 !== item }).dropFirst().first
+            Divider()
+            Button("위로 이동") {
+                if let preceding {
+                    reorder(item.persistentModelID, relativeTo: preceding.persistentModelID, placement: .before)
+                }
+            }
+            .disabled(preceding?.isPinned != item.isPinned)
+            Button("아래로 이동") {
+                if let following {
+                    reorder(item.persistentModelID, relativeTo: following.persistentModelID, placement: .after)
+                }
+            }
+            .disabled(following?.isPinned != item.isPinned)
         }
         Divider()
         Button("휴지통으로 이동") {
@@ -530,4 +599,11 @@ private func groupPreviewState(group name: String, selecting title: String, edit
         .modelContainer(container)
         .frame(width: 684, height: 600)
         .preferredColorScheme(.dark)
+}
+
+
+private struct DraggedTaskRow {
+    let id: PersistentIdentifier
+    let selection: SidebarSelection
+    let isPinned: Bool
 }

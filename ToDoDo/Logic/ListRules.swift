@@ -58,7 +58,7 @@ struct ListRules {
 
     /// 미완료만. group이 nil이면 미분류
     func items(in group: TodoGroup?, from all: [TodoItem]) -> [TodoItem] {
-        TodoSort.sorted(all.filter { matches($0, group: group) })
+        TodoSort.inGroup(all.filter { matches($0, group: group) })
     }
 
     /// 미완료만
