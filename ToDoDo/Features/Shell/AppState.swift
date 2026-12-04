@@ -17,6 +17,8 @@ enum SidebarSelection: Hashable {
 final class AppState {
     var sidebarGroupFrames: [PersistentIdentifier: CGRect] = [:]
     var sidebarDropBounds: CGRect = .null
+    var liftedTask: LiftedTask?
+
     var taskGroupDropTarget: PersistentIdentifier?
 
     func groupDropTarget(at point: CGPoint) -> PersistentIdentifier? {
@@ -273,4 +275,10 @@ final class AppState {
     private func save(_ context: ModelContext) -> Bool {
         Persistence.save(context, commit: commit)
     }
+}
+
+struct LiftedTask {
+    let id: PersistentIdentifier
+    let title: String
+    var pointer: CGPoint
 }

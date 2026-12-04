@@ -45,6 +45,7 @@ struct RootView: View {
 
     var body: some View {
         MainPaneSplit(layout: $paneLayout, addItem: addItem)
+        .overlay { LiftedTaskOverlay() }
         // 검색 창: 메인 화면 위에 띄운다. 바깥은 투명한 클릭 영역(어둡게 덮지 않는다).
         .overlay(alignment: .top) {
             if appState.isSearchPresented {

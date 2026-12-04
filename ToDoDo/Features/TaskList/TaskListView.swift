@@ -274,6 +274,7 @@ struct TaskListView: View {
                     let targetPlacement = insertion?.targetID == id ? insertion?.placement : nil
                     let shift = CGFloat(preview?.shift(for: index) ?? 0) * rowHeight
                     let hidesRow = preview?.sourceIndex == index
+                    let rowOpacity = hidesRow ? 0.0 : handleDragID == id ? 0.25 : 1.0
                     TaskRowView(item: item,
                                 isSelected: selectedID == id,
                                 order: order,
@@ -281,7 +282,7 @@ struct TaskListView: View {
                                 roundsBottom: id == bottomID,
                                 previewShift: shift,
                                 showsReorderHandle: canReorder,
-                                hidesDuringReorder: hidesRow,
+                                reorderOpacity: rowOpacity,
                                 onReorderDrag: canReorder ? { height in
                                     if let height {
                                         if draggedRow?.id != id || draggedRow?.height != height + 1 {
@@ -305,12 +306,12 @@ struct TaskListView: View {
                                 reorder(source, relativeTo: id, placement: placement)
                             }
                         ))
-                        .highPriorityGesture(reorderGesture(for: id), isEnabled: canReorder)
+                        .highPriorityGesture(reorderGesture(for: item), isEnabled: canReorder)
                         .overlay(alignment: .leading) {
                             if canReorder {
-                                reorderHandle(for: id)
+                                reorderHandle(for: item)
                                     .visualEffect { content, _ in
-                                        content.opacity(hidesRow ? 0 : 1).offset(y: shift)
+                                        content.opacity(rowOpacity).offset(y: shift)
                                     }
                             }
                         }
@@ -352,7 +353,7 @@ struct TaskListView: View {
         }
     }
 
-    private func reorderHandle(for id: PersistentIdentifier) -> some View {
+    private func reorderHandle(for item: TodoItem) -> some View {
         Image(systemName: "line.3.horizontal")
             .font(.system(size: Metrics.s8, weight: .medium))
             .foregroundStyle(Theme.subtle)
@@ -360,15 +361,21 @@ struct TaskListView: View {
             .contentShape(Rectangle())
             .help("끌어서 순서 변경")
             .accessibilityHidden(true)
-            .gesture(reorderGesture(for: id))
+            .gesture(reorderGesture(for: item))
     }
 
-    private func reorderGesture(for id: PersistentIdentifier) -> some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+    private func reorderGesture(for item: TodoItem) -> some Gesture {
+        let id = item.persistentModelID
+        return DragGesture(minimumDistance: 4, coordinateSpace: .global)
             .updating($handleDragID) { _, state, _ in state = id }
             .onChanged { value in
                 guard !appState.isEditingListTitle, let frame = reorderFrames[id] else { return }
                 if draggedRow?.id != id { draggedRow = (id, frame.height + 1) }
+                if appState.liftedTask?.id != id {
+                    appState.liftedTask = LiftedTask(id: id, title: item.displayTitle, pointer: value.location)
+                } else {
+                    appState.liftedTask?.pointer = value.location
+                }
                 let group = appState.groupDropTarget(at: value.location)
                 if appState.taskGroupDropTarget != group { appState.taskGroupDropTarget = group }
                 insertion = group == nil ? handleInsertion(at: value.location) : nil
@@ -406,6 +413,7 @@ struct TaskListView: View {
         insertion = nil
         draggedRow = nil
         appState.taskGroupDropTarget = nil
+        appState.liftedTask = nil
     }
 
     /// 화면에서 이 줄 바로 위에 붙은 할 일 줄. 사이에 구역 제목이 있거나 맨 위 줄이면 nil.

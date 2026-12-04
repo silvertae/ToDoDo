@@ -14,7 +14,7 @@ struct TaskRowView: View {
     var roundsBottom = false
     var previewShift: CGFloat = 0
     var showsReorderHandle = false
-    var hidesDuringReorder = false
+    var reorderOpacity = 1.0
     var onReorderDrag: ((CGFloat?) -> Void)?
     @State private var rowHeight: CGFloat = 0
     @Environment(AppState.self) private var appState
@@ -79,7 +79,7 @@ struct TaskRowView: View {
         .onTapGesture { select() }
         // 편집 중에는 끌기를 붙이지 않아 글자 칸 안에서 끌어 글자를 고를 수 있게 한다.
         .visualEffect { content, _ in
-            content.opacity(hidesDuringReorder ? 0 : 1).offset(y: previewShift)
+            content.opacity(reorderOpacity).offset(y: previewShift)
         }
         .draggableUnlessEditing(!isEditingTitle, payload: ItemDrag.payload(for: item)) { dragPreview }
         .onDragSessionUpdated { session in
@@ -170,12 +170,7 @@ struct TaskRowView: View {
 
     // 끄는 동안 마우스 옆에 보이는 모양 (그룹 줄 끌기 미리보기와 같은 칩)
     private var dragPreview: some View {
-        Text(item.displayTitle)
-            .font(Typography.sidebarItem)
-            .foregroundStyle(Theme.ink)
-            .lineLimit(1)
-            .padding(Metrics.s8)
-            .background(Theme.sel, in: RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem))
+        TaskDragTitle(title: item.displayTitle)
     }
 
     // 체크 원: 누르면 완료(완료된 할 일은 다시 미완료로). Space·메뉴와 같은 길(되돌리기 알림·선택 이동)을 쓴다.
