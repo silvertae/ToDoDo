@@ -306,6 +306,7 @@ struct TaskListView: View {
                                 reorder(source, relativeTo: id, placement: placement)
                             }
                         ))
+                        .highPriorityGesture(reorderGesture(for: id), isEnabled: canReorder)
                         .overlay(alignment: .trailing) {
                             if canReorder {
                                 reorderHandle(for: id)
@@ -361,18 +362,24 @@ struct TaskListView: View {
             .contentShape(Rectangle())
             .help("끌어서 순서 변경")
             .accessibilityHidden(true)
-            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(reorderSpace))
-                .updating($handleDragID) { _, state, _ in state = id }
-                .onChanged { value in
-                    guard !appState.isEditingListTitle, let frame = reorderFrames[id] else { return }
-                    if draggedRow?.id != id { draggedRow = (id, frame.height + 1) }
-                    insertion = handleInsertion(at: value.location)
-                }
-                .onEnded { value in
-                    defer { clearReorderPreview() }
-                    guard draggedRow?.id == id, let target = handleInsertion(at: value.location) else { return }
-                    reorder(id, relativeTo: target.targetID, placement: target.placement)
-                })
+            .gesture(reorderGesture(for: id))
+    }
+
+    private func reorderGesture(for id: PersistentIdentifier) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(reorderSpace))
+            .updating($handleDragID) { _, state, _ in state = id }
+            .onChanged { value in
+                guard !appState.isEditingListTitle, let frame = reorderFrames[id],
+                      abs(value.translation.height) > abs(value.translation.width) else { return }
+                if draggedRow?.id != id { draggedRow = (id, frame.height + 1) }
+                insertion = handleInsertion(at: value.location)
+            }
+            .onEnded { value in
+                guard draggedRow?.id == id, abs(value.translation.height) > abs(value.translation.width) else { return }
+                defer { clearReorderPreview() }
+                guard let target = handleInsertion(at: value.location) else { return }
+                reorder(id, relativeTo: target.targetID, placement: target.placement)
+            }
     }
 
     private func handleInsertion(at point: CGPoint) -> TaskListInsertion? {
@@ -414,7 +421,7 @@ struct TaskListView: View {
                          placement: TaskReorder.Placement) -> Bool {
         let moved = withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
             TaskReorder.move(source, relativeTo: target, placement: placement,
-                             in: appState.sidebar, context: modelContext)
+                             in: appState.sidebar, rules: appState.rules, context: modelContext)
         }
         if moved { Haptics.tap() }
         return moved

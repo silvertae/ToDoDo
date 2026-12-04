@@ -8,8 +8,8 @@ enum TaskReorder {
 
     static func supports(_ selection: SidebarSelection) -> Bool {
         switch selection {
-        case .group, .unclassified: return true
-        default: return false
+        case .smart(.logbook), .smart(.trash): return false
+        default: return true
         }
     }
 
@@ -19,24 +19,22 @@ enum TaskReorder {
 
     @discardableResult
     static func move(_ sourceID: PersistentIdentifier, relativeTo targetID: PersistentIdentifier,
-                     placement: Placement, in selection: SidebarSelection, context: ModelContext,
+                     placement: Placement, in selection: SidebarSelection,
+                     rules: ListRules = ListRules(today: .now, calendar: .current), context: ModelContext,
                      commit: Persistence.Commit = Persistence.commit) -> Bool {
         guard sourceID != targetID else { return false }
 
-        let groupID: PersistentIdentifier?
-        switch selection {
-        case .group(let id): groupID = id
-        case .unclassified: groupID = nil
-        default: return false
-        }
-
-        let descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.group?.persistentModelID == groupID })
-        guard let items = try? context.fetch(descriptor),
+        guard let items = try? context.fetch(FetchDescriptor<TodoItem>()),
               let source = items.first(where: { $0.persistentModelID == sourceID }),
               let target = items.first(where: { $0.persistentModelID == targetID }),
-              active(source), active(target), source.isPinned == target.isPinned else { return false }
+              active(source), active(target), source.isPinned == target.isPinned,
+              let scope = rules.reorderScope(for: source, in: selection),
+              rules.reorderScope(for: target, in: selection) == scope else { return false }
 
-        let partition = TodoSort.inGroup(items.filter { !$0.isDeleted && $0.isPinned == source.isPinned })
+        let matching = items.filter {
+            !$0.isDeleted && $0.isPinned == source.isPinned && rules.reorderScope(for: $0, in: selection) == scope
+        }
+        let partition = TodoSort.sorted(matching) { _ in scope }
         let activeItems = partition.filter { active($0) }
         var reordered = activeItems.filter { $0 !== source }
         guard let targetIndex = reordered.firstIndex(where: { $0 === target }) else { return false }
@@ -49,15 +47,20 @@ enum TaskReorder {
         for (position, item) in zip(activePositions, reordered) {
             newPartition[position] = item
         }
-        var previousOrders: [(TodoItem, Int?)] = []
-        for (order, item) in newPartition.enumerated() where item.manualOrder != order {
-            previousOrders.append((item, item.manualOrder))
-            item.manualOrder = order
+        var previousOrders: [(TodoItem, Int?, Data?)] = []
+        do {
+            for (order, item) in newPartition.enumerated() where scope.rank(item) != order {
+                previousOrders.append((item, item.manualOrder, item.listOrders))
+                try scope.setRank(order, on: item)
+            }
+            if Persistence.save(context, commit: commit) { return true }
+        } catch {
+            NotificationCenter.default.post(name: Persistence.saveDidFail, object: nil)
         }
-        guard Persistence.save(context, commit: commit) else {
-            for (item, previous) in previousOrders { item.manualOrder = previous }
-            return false
+        for (item, previousGroupOrder, previousListOrders) in previousOrders {
+            item.manualOrder = previousGroupOrder
+            item.listOrders = previousListOrders
         }
-        return true
+        return false
     }
 }

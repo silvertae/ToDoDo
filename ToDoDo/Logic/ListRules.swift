@@ -11,7 +11,11 @@ struct ListRules {
     /// 미완료 && (When의 날 ≤ 오늘 || 마감의 날 ≤ 오늘)
     func isInToday(_ item: TodoItem) -> Bool {
         guard item.deletedAt == nil, !item.isCompleted else { return false }
-        return [item.whenDate, item.deadline].contains { date in
+        return isDueToday(item)
+    }
+
+    private func isDueToday(_ item: TodoItem) -> Bool {
+        [item.whenDate, item.deadline].contains { date in
             guard let date else { return false }
             return calendar.startOfDay(for: date) <= startOfToday
         }
@@ -33,11 +37,11 @@ struct ListRules {
     func items(for list: SmartList, from all: [TodoItem]) -> [TodoItem] {
         switch list {
         case .today:
-            return TodoSort.sorted(all.filter(isInToday))
+            return TodoSort.sorted(all.filter(isInToday)) { .today(pinned: $0.isPinned) }
         case .upcoming:
             return upcomingSections(from: all).flatMap(\.items)
         case .pinned:
-            return TodoSort.sorted(all.filter { $0.deletedAt == nil && $0.isPinned && !$0.isCompleted })
+            return TodoSort.sorted(all.filter { $0.deletedAt == nil && $0.isPinned && !$0.isCompleted }) { _ in .pinned }
         case .logbook:
             return all.filter { $0.deletedAt == nil && $0.isCompleted }
                 .sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
@@ -52,7 +56,7 @@ struct ListRules {
         let upcoming = all.filter(isUpcoming)
         let grouped = Dictionary(grouping: upcoming) { upcomingDay($0)! }
         return grouped.keys.sorted().map { day in
-            (day: day, items: TodoSort.sorted(grouped[day] ?? []))
+            (day: day, items: TodoSort.sorted(grouped[day] ?? []) { .upcoming(day, pinned: $0.isPinned) })
         }
     }
 
@@ -63,7 +67,28 @@ struct ListRules {
 
     /// 미완료만
     func items(tagged tag: TodoTag, from all: [TodoItem]) -> [TodoItem] {
-        TodoSort.sorted(all.filter { matches($0, tag: tag) })
+        TodoSort.sorted(all.filter { matches($0, tag: tag) }) { .tag(tag.persistentModelID, pinned: $0.isPinned) }
+    }
+
+    /// 완료하거나 휴지통에 넣은 행도 목록으로 돌아올 때 기존 순서를 사용할 수 있게 같은 구역으로 분류한다.
+    func reorderScope(for item: TodoItem, in selection: SidebarSelection) -> TaskListOrder? {
+        switch selection {
+        case .group(let id):
+            return item.group?.persistentModelID == id ? .group : nil
+        case .unclassified:
+            return item.group == nil ? .group : nil
+        case .smart(.today):
+            return isDueToday(item) ? .today(pinned: item.isPinned) : nil
+        case .smart(.upcoming):
+            guard !isDueToday(item), let day = upcomingDay(item) else { return nil }
+            return .upcoming(day, pinned: item.isPinned)
+        case .smart(.pinned):
+            return item.isPinned ? .pinned : nil
+        case .tag(let id):
+            return (item.tags ?? []).contains { $0.persistentModelID == id } ? .tag(id, pinned: item.isPinned) : nil
+        case .smart(.logbook), .smart(.trash):
+            return nil
+        }
     }
 
     // 개수만 필요할 때는 정렬하지 않고 걸러서 센다 (items(...).count와 같은 값)

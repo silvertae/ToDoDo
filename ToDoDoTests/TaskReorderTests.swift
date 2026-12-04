@@ -110,6 +110,49 @@ struct TaskReorderTests {
         #expect(item.manualOrder == nil)
     }
 
+    @Test func 오늘과_다가오는_일은_각_목록과_날짜_구역의_순서를_저장한다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeItems(in: context, titles: ["A", "B", "C", "D", "E"])
+        let today = Calendar.current.startOfDay(for: .now)
+        let rules = ListRules(today: today, calendar: .current)
+        let tomorrow = try #require(rules.calendar.date(byAdding: .day, value: 1, to: today))
+        let later = try #require(rules.calendar.date(byAdding: .day, value: 2, to: today))
+        for item in items.prefix(2) { item.whenDate = today }
+        for item in items[2...3] { item.whenDate = tomorrow }
+        items[4].whenDate = later
+
+        #expect(TaskReorder.move(items[1].persistentModelID, relativeTo: items[0].persistentModelID,
+                                 placement: .before, in: .smart(.today), rules: rules, context: context))
+        #expect(TaskReorder.move(items[3].persistentModelID, relativeTo: items[2].persistentModelID,
+                                 placement: .before, in: .smart(.upcoming), rules: rules, context: context))
+        #expect(!TaskReorder.move(items[3].persistentModelID, relativeTo: items[4].persistentModelID,
+                                  placement: .after, in: .smart(.upcoming), rules: rules, context: context))
+        #expect(rules.items(for: .today, from: items).map(\.title) == ["B", "A"])
+        #expect(rules.items(for: .upcoming, from: items).map(\.title) == ["D", "C", "E"])
+        #expect(rules.items(in: nil, from: items).map(\.title) == ["A", "B", "C", "D", "E"])
+    }
+
+    @Test func 고정됨과_태그는_다른_목록의_수동_순서에_영향을_주지_않는다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeItems(in: context)
+        let tag = TodoTag()
+        context.insert(tag)
+        for item in items {
+            item.isPinned = true
+            item.tags = [tag]
+        }
+        try context.save()
+        let rules = ListRules(today: .now, calendar: .current)
+        #expect(TaskReorder.move(items[2].persistentModelID, relativeTo: items[0].persistentModelID,
+                                 placement: .before, in: .smart(.pinned), rules: rules, context: context))
+        #expect(TaskReorder.move(items[0].persistentModelID, relativeTo: items[2].persistentModelID,
+                                 placement: .after, in: .tag(tag.persistentModelID), rules: rules, context: context))
+        #expect(rules.items(for: .pinned, from: items).map(\.title) == ["C", "A", "B"])
+        #expect(rules.items(tagged: tag, from: items).map(\.title) == ["B", "C", "A"])
+    }
+
     private func makeItems(in context: ModelContext, titles: [String] = ["A", "B", "C"]) throws -> [TodoItem] {
         let items = titles.enumerated().map { index, title in
             let item = TodoItem()

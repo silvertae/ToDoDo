@@ -10,11 +10,12 @@ struct ModelTests {
         try AppSchema.makeContainer(inMemory: true)
     }
 
-    @Test func 스키마_버전은_3_0_0() {
+    @Test func 스키마_버전은_4_0_0() {
         #expect(SchemaV1.versionIdentifier == Schema.Version(1, 0, 0))
         #expect(SchemaV2.versionIdentifier == Schema.Version(2, 0, 0))
         #expect(SchemaV3.versionIdentifier == Schema.Version(3, 0, 0))
-        #expect(AppMigrationPlan.schemas.count == 3)
+        #expect(SchemaV4.versionIdentifier == Schema.Version(4, 0, 0))
+        #expect(AppMigrationPlan.schemas.count == 4)
     }
 
     @Test func 디스크_저장소를_다시_열어도_데이터가_남는다() throws {
@@ -107,6 +108,37 @@ struct ModelTests {
         let reopened = try AppSchema.makeContainer(url: url)
         let item = try #require(reopened.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
         #expect(item.manualOrder == 2)
+    }
+
+    @Test func V3_그룹_순서를_보존하고_목록별_순서를_다시_읽는다() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("v3.store")
+
+        do {
+            let schema = Schema(versionedSchema: SchemaV3.self)
+            let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+            let item = SchemaV3.TodoItem()
+            item.manualOrder = 7
+            container.mainContext.insert(item)
+            try container.mainContext.save()
+        }
+
+        let scope = TaskListOrder.today(pinned: false)
+        do {
+            let container = try AppSchema.makeContainer(url: url)
+            let item = try #require(container.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
+            #expect(item.manualOrder == 7)
+            #expect(scope.rank(item) == nil)
+            try scope.setRank(2, on: item)
+            try container.mainContext.save()
+        }
+
+        let reopened = try AppSchema.makeContainer(url: url)
+        let item = try #require(reopened.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
+        #expect(scope.rank(item) == 2)
+        #expect(item.manualOrder == 7)
     }
 
     @Test func 빈_제목은_제목_없음으로_보인다() {

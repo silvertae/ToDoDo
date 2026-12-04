@@ -7,15 +7,19 @@ enum TodoSort {
     }
 
     static func inGroup(_ items: [TodoItem]) -> [TodoItem] {
-        items.sorted { a, b in
-            if a.isPinned != b.isPinned { return a.isPinned }
-            switch (a.manualOrder, b.manualOrder) {
+        sorted(items, order: { _ in .group })
+    }
+
+    static func sorted(_ items: [TodoItem], order: (TodoItem) -> TaskListOrder) -> [TodoItem] {
+        items.map { item in (item: item, rank: order(item).rank(item)) }.sorted { a, b in
+            if a.item.isPinned != b.item.isPinned { return a.item.isPinned }
+            switch (a.rank, b.rank) {
             case let (x?, y?) where x != y: return x < y
             case (.some, .none): return true
             case (.none, .some): return false
-            default: return precedes(a, b)
+            default: return precedes(a.item, b.item)
             }
-        }
+        }.map(\.item)
     }
 
     private static func precedes(_ a: TodoItem, _ b: TodoItem) -> Bool {

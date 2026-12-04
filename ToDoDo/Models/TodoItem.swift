@@ -20,6 +20,7 @@ final class TodoItem {
     var deletedAt: Date?
     var completedAt: Date?
     var manualOrder: Int?
+    var listOrders: Data?
     var createdAt: Date = Date()
 
     init() {}
