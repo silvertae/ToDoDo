@@ -22,6 +22,7 @@ struct TaskListView: View {
     @State private var draggedRow: (id: PersistentIdentifier, height: CGFloat)?
     @State private var trashSelection: Set<PersistentIdentifier> = []
     @State private var expandedMonths: Set<Date> = []
+    @State private var selectedOccurrence: RowAnchor?
 
     private var isTrash: Bool { appState.sidebar == .smart(.trash) }
     private var isUpcoming: Bool { appState.sidebar == .smart(.upcoming) }
@@ -92,13 +93,17 @@ struct TaskListView: View {
         // onChange 안의 order는 새 목록으로 다시 그린 이번 body의 값이다.
         .onChange(of: appState.sidebar) {
             clearReorderPreview()
+            selectedOccurrence = nil
             expandedMonths.removeAll()
             trashSelection.removeAll()
             let kept = KeyboardNavigation.selectionAfterListChange(appState.selectedItemID, in: order)
             if kept != appState.selectedItemID { appState.selectedItemID = kept }  // 바뀔 때만 써서 불필요한 다시 그리기를 막는다
         }
         .onChange(of: appState.selectedTagFilter?.id) { pruneSelection(for: order) }
-        .onChange(of: appState.upcomingDay) { pruneSelection(for: order) }
+        .onChange(of: appState.upcomingDay) {
+            selectedOccurrence = nil
+            pruneSelection(for: order)
+        }
         .onChange(of: expandedMonths) { pruneSelection(for: order) }
         .onChange(of: editor?.itemID) { previous, current in
             if current == nil, let previous, previous == inlineEditor?.itemID {
@@ -197,7 +202,7 @@ struct TaskListView: View {
             }
             .onChange(of: appState.selectedItemID) { _, id in
                 if let id, order.contains(id) {
-                    proxy.scrollTo(RowAnchor.item(id))
+                    proxy.scrollTo(selectedOccurrence ?? RowAnchor.item(id))
                 }
             }
             .overlay(alignment: .bottom) { undoToast }
@@ -391,16 +396,8 @@ struct TaskListView: View {
         // 선택 줄 바로 위·아래 구분선은 숨긴다 (라벤더 테두리에 회색 선이 붙어 겹선이 되지 않게).
         // 구분선은 "줄 뒤"에 그리므로 선택 줄 자신과 바로 위 줄의 구분선이 대상이다.
         let selection = appState.sidebar
-        let agendaReorders = agendaDay.map { day in
-            day.items.allSatisfy { item in
-                appState.rules.reorderScope(for: item, in: selection) == .upcoming(day.date, pinned: item.isPinned)
-                    && primaryDays[item.persistentModelID] == day.date
-            }
-        } ?? true
-        let canReorder = TaskReorder.supports(selection) && appState.selectedTagFilter == nil && agendaReorders
-        let selectedID: PersistentIdentifier? = appState.selectedItemID.flatMap { id in
-            agendaDay == nil || primaryDays[id] == agendaDay?.date ? id : nil
-        }
+        let canReorder = TaskReorder.supports(selection) && appState.selectedTagFilter == nil
+        let selectedID = appState.selectedItemID
         let aboveSelectedID = Self.rowAbove(selectedID, in: visible)
         // LazyVStack: 화면에 보이는 줄만 만든다 (할 일이 많아도 빠르게)
         return LazyVStack(alignment: .leading, spacing: 0) {
@@ -420,23 +417,25 @@ struct TaskListView: View {
                     let id = item.persistentModelID
                     let secondaryDate = agendaDay.flatMap { primaryDays[id] == $0.date ? nil : $0.date }
                     let anchor = secondaryDate.map { RowAnchor.occurrence(id, $0) } ?? .item(id)
-                    let rowEditor = secondaryDate == nil && editor?.itemID == id ? editor : nil
+                    let isSelectedRow = selectedID == id && (selectedOccurrence ?? .item(id)) == anchor
+                    let rowEditor = isSelectedRow && editor?.itemID == id ? editor : nil
+                    let canReorderRow = canReorder && secondaryDate == nil
                     let agendaEntry = agendaDay?.entries[index]
                     let agendaLabel = agendaEntry.map { entry in
                         entry.isScheduled && entry.isDeadline ? "실행 · 마감" : entry.isDeadline ? "마감" : "실행"
                     }
-                    let canDrag = canReorder && rowEditor == nil
+                    let canDrag = canReorderRow && rowEditor == nil
                     let targetPlacement = insertion?.targetID == id ? insertion?.placement : nil
                     let shift = CGFloat(preview?.shift(for: index) ?? 0) * rowHeight
                     let hidesRow = preview?.sourceIndex == index
                     let rowOpacity = hidesRow ? 0.0 : handleDragID == id ? 0.25 : 1.0
                     TaskRowView(item: item,
-                                isSelected: selectedID == id,
+                                isSelected: isSelectedRow,
                                 order: order,
                                 roundsTop: id == topID,
                                 roundsBottom: id == bottomID,
                                 previewShift: shift,
-                                showsReorderHandle: canReorder,
+                                showsReorderHandle: canReorderRow,
                                 reorderOpacity: rowOpacity,
                                 onReorderDrag: canDrag ? { height in
                                     if let height {
@@ -450,17 +449,17 @@ struct TaskListView: View {
                                 editor: rowEditor,
                                 agendaLabel: agendaLabel,
                                 onSelect: {
-                                    if let secondaryDate { appState.upcomingDay = secondaryDate }
+                                    selectedOccurrence = secondaryDate == nil ? nil : anchor
                                     appState.selectedItemID = id
                                     appState.requestListFocus()
                                 },
                                 onExpand: {
-                                    if let secondaryDate { appState.upcomingDay = secondaryDate }
-                                    openEditor(for: id, revealsRow: secondaryDate != nil)
+                                    selectedOccurrence = secondaryDate == nil ? nil : anchor
+                                    openEditor(for: id)
                                 },
                                 onCollapse: { closeEditor() })
                         .modifier(TaskRowDropTarget(
-                            enabled: canReorder, targetID: id, insertion: $insertion,
+                            enabled: canReorderRow, targetID: id, insertion: $insertion,
                             gap: preview.flatMap { preview in
                                 targetPlacement.map {
                                     TaskRowDropTarget.Gap(placement: $0, height: rowHeight, movesDown: preview.movesDown)
@@ -470,28 +469,31 @@ struct TaskListView: View {
                                 clearReorderPreview()
                                 guard appState.sidebar == selection,
                                       !appState.isEditingListTitle else { return }
-                                reorder(source, relativeTo: id, placement: placement)
+                                reorder(source, relativeTo: id, placement: placement, day: agendaDay?.date)
                             }
                         ))
-                        .highPriorityGesture(reorderGesture(for: item), isEnabled: canDrag)
+                        .highPriorityGesture(reorderGesture(for: item, day: agendaDay?.date), isEnabled: canDrag)
                         .overlay(alignment: .leading) {
                             if canDrag {
-                                reorderHandle(for: item)
+                                reorderHandle(for: item, day: agendaDay?.date)
                                     .visualEffect { content, _ in
                                         content.opacity(rowOpacity).offset(y: shift)
                                     }
                             }
                         }
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
-                            if canReorder { reorderFrames[id] = frame }
+                            if canReorderRow { reorderFrames[id] = frame }
                         }
                         .onDisappear {
-                            reorderFrames[id] = nil
+                            if canReorderRow { reorderFrames[id] = nil }
                         }
                         .id(anchor)
                         .contextMenu {
                             if rowEditor == nil {
-                                rowMenu(item, order: order, siblings: canReorder ? section.items : nil)
+                                rowMenu(item, order: order, siblings: canReorderRow ? section.items : nil, day: agendaDay?.date) {
+                                    selectedOccurrence = secondaryDate == nil ? nil : anchor
+                                    openEditor(for: id)
+                                }
                             }
                         }
                         .transition(.opacity)
@@ -523,7 +525,7 @@ struct TaskListView: View {
         }
     }
 
-    private func reorderHandle(for item: TodoItem) -> some View {
+    private func reorderHandle(for item: TodoItem, day: Date?) -> some View {
         Image(systemName: "line.3.horizontal")
             .font(.system(size: Metrics.s8, weight: .medium))
             .foregroundStyle(Theme.subtle)
@@ -531,10 +533,10 @@ struct TaskListView: View {
             .contentShape(Rectangle())
             .help("끌어서 순서 변경")
             .accessibilityHidden(true)
-            .gesture(reorderGesture(for: item))
+            .gesture(reorderGesture(for: item, day: day))
     }
 
-    private func reorderGesture(for item: TodoItem) -> some Gesture {
+    private func reorderGesture(for item: TodoItem, day: Date?) -> some Gesture {
         let id = item.persistentModelID
         return DragGesture(minimumDistance: 4, coordinateSpace: .global)
             .updating($handleDragID) { _, state, _ in state = id }
@@ -559,7 +561,7 @@ struct TaskListView: View {
                     }
                     if moved { Haptics.tap() }
                 } else if let target = handleInsertion(at: value.location) {
-                    reorder(id, relativeTo: target.targetID, placement: target.placement)
+                    reorder(id, relativeTo: target.targetID, placement: target.placement, day: day)
                 }
             }
     }
@@ -602,10 +604,10 @@ struct TaskListView: View {
 
     @discardableResult
     private func reorder(_ source: PersistentIdentifier, relativeTo target: PersistentIdentifier,
-                         placement: TaskReorder.Placement) -> Bool {
+                         placement: TaskReorder.Placement, day: Date? = nil) -> Bool {
         let moved = withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
             TaskReorder.move(source, relativeTo: target, placement: placement,
-                             in: appState.sidebar, rules: appState.rules, context: modelContext)
+                             in: appState.sidebar, upcomingDay: day, rules: appState.rules, context: modelContext)
         }
         if moved { Haptics.tap() }
         return moved
@@ -613,8 +615,9 @@ struct TaskListView: View {
 
     // 줄 오른쪽 클릭 메뉴. 단축키는 달지 않는다(메뉴 명령·글자 칸과 겹치지 않게).
     @ViewBuilder
-    private func rowMenu(_ item: TodoItem, order: [PersistentIdentifier], siblings: [TodoItem]?) -> some View {
-        Button("할 일 편집") { openEditor(for: item.persistentModelID) }
+    private func rowMenu(_ item: TodoItem, order: [PersistentIdentifier], siblings: [TodoItem]?,
+                         day: Date?, edit: @escaping () -> Void) -> some View {
+        Button("할 일 편집", action: edit)
         Button(item.isCompleted ? "완료 취소" : "완료") {
             toggleComplete(item, order: order)
         }
@@ -634,13 +637,13 @@ struct TaskListView: View {
             Divider()
             Button("위로 이동") {
                 if let preceding {
-                    reorder(item.persistentModelID, relativeTo: preceding.persistentModelID, placement: .before)
+                    reorder(item.persistentModelID, relativeTo: preceding.persistentModelID, placement: .before, day: day)
                 }
             }
             .disabled(preceding?.isPinned != item.isPinned)
             Button("아래로 이동") {
                 if let following {
-                    reorder(item.persistentModelID, relativeTo: following.persistentModelID, placement: .after)
+                    reorder(item.persistentModelID, relativeTo: following.persistentModelID, placement: .after, day: day)
                 }
             }
             .disabled(following?.isPinned != item.isPinned)
@@ -709,6 +712,7 @@ struct TaskListView: View {
     /// 새 줄을 선택하고 그 줄이 보이도록 스크롤한다. 목록이 비어 있으면 키를 넘긴다.
     private func moveSelection(to id: PersistentIdentifier?, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard let id else { return .ignored }
+        selectedOccurrence = nil
         appState.selectedItemID = id
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
             proxy.scrollTo(RowAnchor.item(id))  // anchor 없이: 이미 보이면 그대로, 안 보이면 최소한만 스크롤

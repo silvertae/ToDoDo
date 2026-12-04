@@ -324,8 +324,8 @@ struct AppStateTests {
         state.selectedItemID = items[1].persistentModelID
         state.toggleComplete(items[1], order: order, in: context)
         if case .completed = state.undoToast { Issue.record("저장 실패인데 완료 알림이 떴다") }
-        // 선택 이동은 그대로 한다
-        #expect(state.selectedItemID == items[2].persistentModelID)
+        #expect(state.selectedItemID == items[1].persistentModelID)
+        #expect(items[1].completedAt == nil)
     }
 
     @Test func 삭제_저장이_실패하면_삭제_알림을_띄우지_않는다() throws {

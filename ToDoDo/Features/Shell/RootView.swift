@@ -68,7 +68,7 @@ struct RootView: View {
         .onChange(of: groups.count) {
             appState.validateSidebar(groups: groups, tags: tags, projects: projects)
         }
-        .onChange(of: tags.count) {
+        .onChange(of: tags.map(\.persistentModelID)) {
             appState.validateSidebar(groups: groups, tags: tags, projects: projects)
         }
         .onChange(of: projects.map(\.persistentModelID)) {

@@ -38,7 +38,7 @@ struct UpcomingAgenda {
         let todayStart = calendar.startOfDay(for: today)
         var byDay: [Date: [TodoItem]] = [:]
         for item in items where item.deletedAt == nil && !item.isCompleted {
-            let scheduled = item.whenDate.map { calendar.startOfDay(for: $0) }
+            let scheduled = item.isSomeday ? nil : item.whenDate.map { calendar.startOfDay(for: $0) }
             let deadline = item.deadline.map { calendar.startOfDay(for: $0) }
             if let scheduled, scheduled > todayStart {
                 byDay[scheduled, default: []].append(item)
@@ -54,7 +54,7 @@ struct UpcomingAgenda {
             let ordered = TodoSort.sorted(byID) { .upcoming(date, pinned: $0.isPinned) }
             return Day(date: date, entries: ordered.map { item in
                 Entry(item: item,
-                      isScheduled: item.whenDate.map { calendar.isDate($0, inSameDayAs: date) } ?? false,
+                      isScheduled: !item.isSomeday && (item.whenDate.map { calendar.isDate($0, inSameDayAs: date) } ?? false),
                       isDeadline: item.deadline.map { calendar.isDate($0, inSameDayAs: date) } ?? false)
             })
         }

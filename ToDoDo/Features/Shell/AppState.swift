@@ -149,6 +149,9 @@ final class AppState {
 
     /// 선택한 그룹·태그가 사라졌으면 오늘로 돌아간다.
     func validateSidebar(groups: [TodoGroup], tags: [TodoTag], projects: [TodoProject] = []) {
+        if let id = selectedTagFilter?.id, !tags.contains(where: { $0.persistentModelID == id }) {
+            selectedTagFilter = nil
+        }
         switch sidebar {
         case .group(let id):
             if !groups.contains(where: { $0.persistentModelID == id }) { sidebar = .smart(.today) }
@@ -203,10 +206,14 @@ final class AppState {
         case .unclassified:
             break
         }
-        if let tagID = selectedTagFilter?.id,
-           let tag = tags.first(where: { $0.persistentModelID == tagID }),
-           !(item.tags ?? []).contains(where: { $0.persistentModelID == tagID }) {
-            item.tags = (item.tags ?? []) + [tag]
+        if let id = selectedTagFilter?.id {
+            if let tag = tags.first(where: { $0.persistentModelID == id }) {
+                if !(item.tags ?? []).contains(where: { $0.persistentModelID == id }) {
+                    item.tags = (item.tags ?? []) + [tag]
+                }
+            } else {
+                selectedTagFilter = nil
+            }
         }
         // 저장 전 ID는 임시값이라 저장 후 바뀐다. 먼저 저장해 영구 ID로 선택한다.
         // (실패하면 토스트가 뜨고, 할 일은 임시 ID로 선택된 채 다음 저장을 기다린다)
@@ -223,15 +230,15 @@ final class AppState {
     func toggleComplete(_ item: TodoItem, order: [PersistentIdentifier], in context: ModelContext) {
         let id = item.persistentModelID
         let previous = item.completedAt
-        if selectedItemID == id {
-            selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
-        }
         let stamp = ItemActions.toggleComplete(item, now: Date())
         guard save(context) else {
             item.completedAt = previous
             return
         }
-        registerUndo(.completion(id, expected: stamp, restore: previous), in: context)
+        if selectedItemID == id {
+            selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
+        }
+        registerUndo(.completion(id, expected: stamp, restore: previous, scope: undoScope), in: context)
         if let stamp {
             undoToast = .completed(itemID: id, stamp: stamp)
             undoToastSerial &+= 1
@@ -255,8 +262,25 @@ final class AppState {
     }
 
     private enum CompletionUndo {
-        case completion(PersistentIdentifier, expected: Date?, restore: Date?)
+        case completion(PersistentIdentifier, expected: Date?, restore: Date?, scope: UndoScope)
         case checklist(PersistentIdentifier, expected: Bool, restore: Bool)
+
+        var actionName: String {
+            switch self {
+            case .completion: "할 일 완료 상태 변경"
+            case .checklist: "체크리스트 변경"
+            }
+        }
+    }
+
+    private struct UndoScope: Equatable {
+        let list: SidebarSelection
+        let tag: PersistentIdentifier?
+        let day: Date?
+    }
+
+    private var undoScope: UndoScope {
+        UndoScope(list: sidebar, tag: selectedTagFilter?.id, day: upcomingDay)
     }
 
     private func registerUndo(_ change: CompletionUndo, in context: ModelContext) {
@@ -266,15 +290,12 @@ final class AppState {
                 state.applyUndo(change, in: context)
             }
         }
-        switch change {
-        case .completion: undoManager.setActionName("할 일 완료 상태 변경")
-        case .checklist: undoManager.setActionName("체크리스트 변경")
-        }
+        undoManager.setActionName(change.actionName)
     }
 
-    private func applyUndo(_ change: CompletionUndo, in context: ModelContext) {
+    private func applyUndo(_ change: CompletionUndo, in context: ModelContext, recordInverse: Bool = true) {
         switch change {
-        case .completion(let id, let expected, let restore):
+        case .completion(let id, let expected, let restore, let scope):
             guard let item = findItem(id, in: context), item.deletedAt == nil,
                   item.completedAt == expected else { return }
             item.completedAt = restore
@@ -282,12 +303,16 @@ final class AppState {
                 item.completedAt = expected
                 return
             }
-            if restore == nil {
+            if restore == nil, scope == undoScope {
                 selectedItemID = id
-            } else if selectedItemID == id {
+            } else if selectedItemID == id,
+                      (sidebar == .smart(.logbook)) != (restore != nil) {
                 selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: visibleOrder)
             }
-            registerUndo(.completion(id, expected: restore, restore: expected), in: context)
+            if recordInverse {
+                registerUndo(.completion(id, expected: restore, restore: expected, scope: scope), in: context)
+            }
+            if let expected, undoToast == .completed(itemID: id, stamp: expected) { undoToast = nil }
         case .checklist(let id, let expected, let restore):
             let descriptor = FetchDescriptor<Subtask>(predicate: #Predicate { $0.persistentModelID == id })
             guard let subtask = try? context.fetch(descriptor).first,
@@ -298,9 +323,11 @@ final class AppState {
                 subtask.isDone = expected
                 return
             }
-            registerUndo(.checklist(id, expected: restore, restore: expected), in: context)
+            if recordInverse {
+                registerUndo(.checklist(id, expected: restore, restore: expected), in: context)
+            }
+            if undoToast == .checklist(id: id, checked: expected) { undoToast = nil }
         }
-        undoToast = nil
     }
 
     func delete(_ item: TodoItem, order: [PersistentIdentifier], in context: ModelContext) {
@@ -330,17 +357,9 @@ final class AppState {
     func undo(in context: ModelContext) {
         switch undoToast {
         case .completed(let itemID, let stamp):
-            if let undoManager, undoManager.canUndo {
-                undoManager.undo()
-            } else {
-                applyUndo(.completion(itemID, expected: stamp, restore: nil), in: context)
-            }
+            undoCompletionToast(.completion(itemID, expected: stamp, restore: nil, scope: undoScope), in: context)
         case .checklist(let id, let checked):
-            if let undoManager, undoManager.canUndo {
-                undoManager.undo()
-            } else {
-                applyUndo(.checklist(id, expected: checked, restore: !checked), in: context)
-            }
+            undoCompletionToast(.checklist(id, expected: checked, restore: !checked), in: context)
         case .deleted(let itemID):
             if let item = findItem(itemID, in: context),
                ItemDeletion.restore([item], in: context, commit: commit) {
@@ -351,6 +370,14 @@ final class AppState {
             break
         }
         undoToast = nil
+    }
+
+    private func undoCompletionToast(_ change: CompletionUndo, in context: ModelContext) {
+        if let undoManager, undoManager.canUndo, undoManager.undoActionName == change.actionName {
+            undoManager.undo()
+        } else {
+            applyUndo(change, in: context, recordInverse: false)
+        }
     }
 
     func sendToToday(_ item: TodoItem, in context: ModelContext) {
