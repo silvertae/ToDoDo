@@ -188,6 +188,7 @@ private struct SubtaskRow: View {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                 appState.toggleChecklist(subtask, in: modelContext)
             }
+            appState.requestListFocus()
         } label: {
             ZStack {
                 if subtask.isDone {
