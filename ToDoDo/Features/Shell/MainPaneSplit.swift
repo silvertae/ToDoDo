@@ -2,23 +2,29 @@ import SwiftUI
 
 struct MainPaneSplit: View {
     @Binding var layout: PaneLayout
+    @Binding var inlineEditor: InlineTaskEditor?
     let addItem: () -> Void
-    @Environment(AppState.self) private var appState
 
     var body: some View {
         GeometryReader { geometry in
             let available = geometry.size.width
             let widths = layout.widths(in: available)
             HStack(spacing: 0) {
-                pane(SidebarView(), width: widths[.sidebar])
-                if let width = widths[.sidebar], layout.visible.count > 1 {
-                    divider(for: .sidebar, width: width, in: available)
+                SidebarView()
+                    .frame(width: widths[.sidebar] ?? 0)
+                    .frame(maxHeight: .infinity)
+                    .clipped()
+                    .opacity(layout.sidebarIsVisible ? 1 : 0)
+                    .disabled(!layout.sidebarIsVisible)
+                    .allowsHitTesting(layout.sidebarIsVisible)
+                    .accessibilityHidden(!layout.sidebarIsVisible)
+                if let width = widths[.sidebar] {
+                    PaneDivider(width: width) { target in
+                        layout.resize(.sidebar, width: target, in: available)
+                    }
                 }
-                pane(TaskListView(onAddItem: addItem, isVisible: widths[.list] != nil), width: widths[.list])
-                if widths[.list] != nil, let width = widths[.detail] {
-                    divider(for: .detail, width: width, in: available)
-                }
-                pane(DetailView(), width: widths[.detail])
+                TaskListView(onAddItem: addItem, inlineEditor: $inlineEditor)
+                    .frame(width: widths[.list])
             }
         }
         .frame(minWidth: layout.minimumWidth)
@@ -32,53 +38,21 @@ struct MainPaneSplit: View {
         }
         .toolbar {
             ToolbarSpacer(.flexible, placement: .primaryAction)
-            ToolbarItemGroup(placement: .primaryAction) { controls }
-        }
-    }
-
-    private var controls: some View {
-        ForEach(MainPane.allCases, id: \.self) { pane in
-            let isVisible = layout.visible.contains(pane)
-            let label = "\(pane.title) \(isVisible ? "접기" : "펼치기")"
-            Button {
-                layout.toggle(pane)
-                if pane == .detail, isVisible {
-                    appState.detailPopover = nil
-                    if layout.visible.contains(.list) { appState.requestListFocus() }
+            ToolbarItem(placement: .primaryAction) {
+                let label = layout.sidebarIsVisible ? "사이드바 접기" : "사이드바 펼치기"
+                Button {
+                    layout.toggle(.sidebar)
+                } label: {
+                    Label(label, systemImage: "sidebar.left")
+                        .labelStyle(.iconOnly)
                 }
-                if pane == .list, !isVisible { appState.requestListFocus() }
-            } label: {
-                Label(label, systemImage: pane.symbol)
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(isVisible ? Theme.ink : Theme.subtle)
+                .help(label)
             }
-            .help(label)
-            .accessibilityAddTraits(isVisible ? .isSelected : [])
-            .disabled(!layout.canToggle(pane))
-        }
-    }
-
-    // 접어도 목록 선택·스크롤·편집 상태가 유지되도록 뷰를 계층에 남긴다.
-    private func pane(_ content: some View, width: CGFloat?) -> some View {
-        content
-            .frame(width: width ?? 0)
-            .frame(maxHeight: .infinity)
-            .clipped()
-            .opacity(width == nil ? 0 : 1)
-            .disabled(width == nil)
-            .allowsHitTesting(width != nil)
-            .accessibilityHidden(width == nil)
-    }
-
-    private func divider(for pane: MainPane, width: CGFloat, in available: CGFloat) -> some View {
-        PaneDivider(pane: pane, width: width) { target in
-            layout.resize(pane, width: target, in: available)
         }
     }
 }
 
 private struct PaneDivider: View {
-    let pane: MainPane
     let width: CGFloat
     let resize: (CGFloat) -> Void
     @State private var startWidth: CGFloat?
@@ -96,12 +70,11 @@ private struct PaneDivider: View {
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { drag in
                     if startWidth == nil { startWidth = width }
-                    let delta = pane == .detail ? -drag.translation.width : drag.translation.width
-                    resize((startWidth ?? width) + delta)
+                    resize((startWidth ?? width) + drag.translation.width)
                 }
                 .onEnded { _ in startWidth = nil })
             .accessibilityElement()
-            .accessibilityLabel("\(pane.title) 너비")
+            .accessibilityLabel("사이드바 너비")
             .accessibilityValue("\(Int(width.rounded())) 포인트")
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -110,23 +83,5 @@ private struct PaneDivider: View {
                 @unknown default: break
                 }
             }
-    }
-}
-
-private extension MainPane {
-    var title: String {
-        switch self {
-        case .sidebar: "사이드바"
-        case .list: "할 일 목록"
-        case .detail: "상세 패널"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .sidebar: "sidebar.left"
-        case .list: "rectangle.split.3x1"
-        case .detail: "sidebar.right"
-        }
     }
 }

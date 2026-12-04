@@ -4,7 +4,7 @@ import SwiftData
 /// 가운데 목록: 날짜·제목·새 할 일 버튼 → 카드 안의 할 일들 → 단축키 안내 줄.
 struct TaskListView: View {
     var onAddItem: (() -> Void)? = nil
-    var isVisible = true
+    @Binding var inlineEditor: InlineTaskEditor?
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,6 +29,9 @@ struct TaskListView: View {
             selection: appState.sidebar, items: items, groups: groups, tags: tags,
             rules: appState.rules, dueText: appState.dueText)
         let order = isTrash ? [] : TaskListSections.visibleOrder(sections)
+        let editor = inlineEditor.flatMap {
+            $0.isCurrent(selection: appState.selectedItemID, list: appState.sidebar, visibleOrder: order) ? $0 : nil
+        }
         let trashed = isTrash ? sections.flatMap(\.items) : []
         VStack(alignment: .leading, spacing: 0) {
             header(trashCount: trashed.count)
@@ -56,7 +59,7 @@ struct TaskListView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.top, Metrics.s32)
                     } else {
-                        card(sections, order: order)
+                        card(sections, order: order, editor: editor)
                             .padding(.horizontal, Metrics.s24)
                             .padding(.bottom, Metrics.s16)
                     }
@@ -72,30 +75,45 @@ struct TaskListView: View {
                 .focusEffectDisabled()
                 // onKeyPress: 포커스가 이 뷰(또는 안쪽)에 있을 때만 불린다.
                 // .handled는 키를 여기서 소비, .ignored는 다른 곳(메뉴 단축키 등)으로 넘긴다.
-                // 줄 제목을 고치는 중이면 모든 목록 키를 .ignored로 넘겨 글자 칸이 그대로 받게 한다.
+                // 목록 자체에 포커스가 있을 때만 처리해 카드 안의 입력칸과 버튼에 키가 전달되게 한다.
                 .onKeyPress(.downArrow) {
-                    guard !appState.isEditingListTitle else { return .ignored }
+                    guard isListFocused else { return .ignored }
                     return moveSelection(to: KeyboardNavigation.next(after: appState.selectedItemID, in: order), proxy: proxy)
                 }
                 .onKeyPress(.upArrow) {
-                    guard !appState.isEditingListTitle else { return .ignored }
+                    guard isListFocused else { return .ignored }
                     return moveSelection(to: KeyboardNavigation.previous(before: appState.selectedItemID, in: order), proxy: proxy)
                 }
                 // phases: .down — 누르고 있어도 반복 입력은 받지 않는다(여러 개가 한꺼번에 완료되지 않게).
                 // ↑↓는 반복을 허용해 누르고 있으면 계속 움직인다.
                 .onKeyPress(.space, phases: .down) { _ in
-                    guard !appState.isEditingListTitle,
+                    guard isListFocused,
                           !isTrash, let item = selectedItem(in: sections) else { return .ignored }
                     toggleComplete(item, order: order)
                     return .handled
                 }
                 // macOS의 Delete(⌫) 키는 KeyEquivalent.delete다. ⌘와 함께 눌렸을 때만 지운다.
                 .onKeyPress(.delete, phases: .down) { press in
-                    guard !appState.isEditingListTitle,
+                    guard isListFocused,
                           press.modifiers.contains(.command),
                           !isTrash, let item = selectedItem(in: sections) else { return .ignored }
                     delete(item, order: order)
                     return .handled
+                }
+                .onKeyPress(.return, phases: .down) { press in
+                    guard isListFocused, press.modifiers.isEmpty, !appState.isSearchPresented,
+                          !isTrash, let item = selectedItem(in: sections), editor == nil else { return .ignored }
+                    openEditor(for: item.persistentModelID)
+                    return .handled
+                }
+                .onKeyPress(.escape, phases: .down) { _ in
+                    guard isListFocused, !appState.isSearchPresented, editor != nil else { return .ignored }
+                    closeEditor()
+                    return .handled
+                }
+                .onChange(of: editor, initial: true) { _, current in
+                    // 새 할 일이나 메뉴 명령은 화면 밖의 줄을 열 수도 있다.
+                    if let current, current.revealsRow { proxy.scrollTo(current.itemID, anchor: .top) }
                 }
                 .overlay(alignment: .bottom) { undoToast }
             }
@@ -114,25 +132,28 @@ struct TaskListView: View {
         }
         // 다른 화면(사이드바·상세 등)이 목록 포커스를 요청하면 가져온다.
         .onChange(of: appState.listFocusRequest) {
-            isListFocused = isVisible
+            isListFocused = true
         }
         .onChange(of: trashed.map(\.persistentModelID)) { _, ids in
             trashSelection.formIntersection(ids)
         }
-        .onChange(of: isVisible) {
-            if !isVisible {
-                isListFocused = false
-                clearReorderPreview()
-            }
-        }
         // 목록(사이드바)이 바뀌면 새 목록에 보이지 않는 선택을 푼다 (⌘1~4·사이드바 클릭·그룹 만들기/지우기 모두).
         // onChange 안의 order는 새 목록으로 다시 그린 이번 body의 값이다.
-        // 제목 편집 상태는 여기서 건드리지 않는다: 편집하던 줄이 사라지면 그 줄의 onDisappear가 제목을 저장하고 편집을 끝낸다.
         .onChange(of: appState.sidebar) {
             clearReorderPreview()
             trashSelection.removeAll()
             let kept = KeyboardNavigation.selectionAfterListChange(appState.selectedItemID, in: order)
             if kept != appState.selectedItemID { appState.selectedItemID = kept }  // 바뀔 때만 써서 불필요한 다시 그리기를 막는다
+        }
+        .onChange(of: editor?.itemID) { previous, current in
+            if current == nil, let previous, previous == inlineEditor?.itemID {
+                closeEditor(returnFocus: false)
+            }
+        }
+        .onChange(of: appState.titleEditRequestID, initial: true) { _, id in
+            guard let id else { return }
+            appState.titleEditRequestID = nil
+            if id == appState.selectedItemID { openEditor(for: id, revealsRow: true) }
         }
         // 보이는 줄 순서를 AppState에 알려 메뉴 단축키가 보이는 할 일에만 켜지게 한다.
         // initial: true — 처음 나타날 때도 한 번 맞춘다. 순서가 바뀔 때만(완료·날짜 변경·자정 등) 다시 쓴다.
@@ -244,7 +265,7 @@ struct TaskListView: View {
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
     }
 
-    private func card(_ sections: [TaskListSection], order: [PersistentIdentifier]) -> some View {
+    private func card(_ sections: [TaskListSection], order: [PersistentIdentifier], editor: InlineTaskEditor?) -> some View {
         let visible = sections.filter { !$0.items.isEmpty }
         // 카드 맨 위에 그려지는 줄 (첫 구역에 제목이 있으면 제목이 맨 위라 없음)과 맨 아래 줄
         let topID = visible.first?.title == nil ? visible.first?.items.first?.persistentModelID : nil
@@ -271,6 +292,8 @@ struct TaskListView: View {
                 let rowHeight = draggedRow?.height ?? 0
                 ForEach(Array(section.items.enumerated()), id: \.element.persistentModelID) { index, item in
                     let id = item.persistentModelID
+                    let rowEditor = editor?.itemID == id ? editor : nil
+                    let canDrag = canReorder && rowEditor == nil
                     let targetPlacement = insertion?.targetID == id ? insertion?.placement : nil
                     let shift = CGFloat(preview?.shift(for: index) ?? 0) * rowHeight
                     let hidesRow = preview?.sourceIndex == index
@@ -283,7 +306,7 @@ struct TaskListView: View {
                                 previewShift: shift,
                                 showsReorderHandle: canReorder,
                                 reorderOpacity: rowOpacity,
-                                onReorderDrag: canReorder ? { height in
+                                onReorderDrag: canDrag ? { height in
                                     if let height {
                                         if draggedRow?.id != id || draggedRow?.height != height + 1 {
                                             draggedRow = (id, height + 1)
@@ -291,7 +314,14 @@ struct TaskListView: View {
                                     } else if draggedRow?.id == id {
                                         clearReorderPreview()
                                     }
-                                } : nil)
+                                } : nil,
+                                editor: rowEditor,
+                                onSelect: {
+                                    appState.selectedItemID = id
+                                    appState.requestListFocus()
+                                },
+                                onExpand: { openEditor(for: id) },
+                                onCollapse: { closeEditor() })
                         .modifier(TaskRowDropTarget(
                             enabled: canReorder, targetID: id, insertion: $insertion,
                             gap: preview.flatMap { preview in
@@ -301,14 +331,14 @@ struct TaskListView: View {
                             },
                             move: { source, placement in
                                 clearReorderPreview()
-                                guard isVisible, appState.sidebar == selection,
+                                guard appState.sidebar == selection,
                                       !appState.isEditingListTitle else { return }
                                 reorder(source, relativeTo: id, placement: placement)
                             }
                         ))
-                        .highPriorityGesture(reorderGesture(for: item), isEnabled: canReorder)
+                        .highPriorityGesture(reorderGesture(for: item), isEnabled: canDrag)
                         .overlay(alignment: .leading) {
-                            if canReorder {
+                            if canDrag {
                                 reorderHandle(for: item)
                                     .visualEffect { content, _ in
                                         content.opacity(rowOpacity).offset(y: shift)
@@ -323,7 +353,9 @@ struct TaskListView: View {
                         }
                         .id(id)
                         .contextMenu {
-                            rowMenu(item, order: order, siblings: canReorder ? section.items : nil)
+                            if rowEditor == nil {
+                                rowMenu(item, order: order, siblings: canReorder ? section.items : nil)
+                            }
                         }
                         .transition(.opacity)
                     if id != bottomID {
@@ -341,6 +373,7 @@ struct TaskListView: View {
             }
         }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: insertion)
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: editor?.itemID)
         // 줄들은 카드 가장자리까지 닿는다. clipShape: 카드 모서리 밖으로 나가는 줄 배경을 잘라 낸다.
         .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
         // 카드 바탕과 회색 테두리는 줄들 "아래"(background)에 깐다.
@@ -444,6 +477,7 @@ struct TaskListView: View {
     // 줄 오른쪽 클릭 메뉴. 단축키는 달지 않는다(메뉴 명령·글자 칸과 겹치지 않게).
     @ViewBuilder
     private func rowMenu(_ item: TodoItem, order: [PersistentIdentifier], siblings: [TodoItem]?) -> some View {
+        Button("할 일 편집") { openEditor(for: item.persistentModelID) }
         Button(item.isCompleted ? "완료 취소" : "완료") {
             toggleComplete(item, order: order)
         }
@@ -523,6 +557,18 @@ struct TaskListView: View {
 
     // MARK: - 키·메뉴 동작
 
+    private func openEditor(for id: PersistentIdentifier, revealsRow: Bool = false) {
+        appState.detailPopover = nil
+        appState.selectedItemID = id
+        inlineEditor = InlineTaskEditor(itemID: id, list: appState.sidebar, focusesTitle: true, revealsRow: revealsRow)
+    }
+
+    private func closeEditor(returnFocus: Bool = true) {
+        inlineEditor = nil
+        appState.detailPopover = nil
+        if returnFocus { appState.requestListFocus() }
+    }
+
     /// 새 줄을 선택하고 그 줄이 보이도록 스크롤한다. 목록이 비어 있으면 키를 넘긴다.
     private func moveSelection(to id: PersistentIdentifier?, proxy: ScrollViewProxy) -> KeyPress.Result {
         guard let id else { return .ignored }
@@ -569,8 +615,9 @@ struct TaskListView: View {
 }
 
 #Preview {
+    @Previewable @State var inlineEditor: InlineTaskEditor?
     let container = PreviewData.makeContainer()
-    TaskListView()
+    TaskListView(inlineEditor: $inlineEditor)
         .environment(PreviewData.sampleState(in: container))
         .modelContainer(container)
         .frame(width: 684, height: 800)
@@ -578,8 +625,7 @@ struct TaskListView: View {
 
 /// 프리뷰용: 그룹 하나를 열고 제목이 같은 할 일을 선택한 상태
 @MainActor
-private func groupPreviewState(group name: String, selecting title: String, editing: Bool = false,
-                               in container: ModelContainer) -> AppState {
+private func groupPreviewState(group name: String, selecting title: String, in container: ModelContainer) -> AppState {
     let state = AppState()
     let context = container.mainContext
     let groups = (try? context.fetch(FetchDescriptor<TodoGroup>())) ?? []
@@ -588,14 +634,13 @@ private func groupPreviewState(group name: String, selecting title: String, edit
     }
     let items = (try? context.fetch(FetchDescriptor<TodoItem>())) ?? []
     state.selectedItemID = items.first { $0.title == title }?.persistentModelID
-    if editing { state.editingTitleItemID = state.selectedItemID }
     return state
 }
 
 // 카드 첫 줄이 선택된 상태 (선택 테두리가 위쪽 둥근 모서리를 따라가는지 확인)
 #Preview("첫 줄 선택 · 다크") {
     let container = PreviewData.makeContainer()
-    TaskListView()
+    TaskListView(inlineEditor: .constant(nil))
         .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포", in: container))
         .modelContainer(container)
         .frame(width: 684, height: 400)
@@ -605,56 +650,30 @@ private func groupPreviewState(group name: String, selecting title: String, edit
 // 카드에 줄이 하나뿐이고 그 줄이 선택된 상태 (네 모서리 모두 둥글게)
 #Preview("한 줄 카드 · 다크") {
     let container = PreviewData.makeContainer()
-    TaskListView()
+    TaskListView(inlineEditor: .constant(nil))
         .environment(groupPreviewState(group: "신규 프로토타입", selecting: "프로토타입 대시보드 화면 설계", in: container))
         .modelContainer(container)
         .frame(width: 684, height: 300)
         .preferredColorScheme(.dark)
 }
 
-// 선택된 줄의 제목을 그 자리에서 고치는 중 (글자 위치가 일반 상태와 같은지 비교용)
-#Preview("제목 편집 · 일반 · 다크") {
+#Preview("편집 카드 · 다크") {
     let container = PreviewData.makeContainer()
-    TaskListView()
-        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포", in: container))
+    let state = groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포", in: container)
+    let editor = state.selectedItemID.map {
+        InlineTaskEditor(itemID: $0, list: state.sidebar, focusesTitle: false, revealsRow: false)
+    }
+    TaskListView(inlineEditor: .constant(editor))
+        .environment(state)
         .modelContainer(container)
-        .frame(width: 684, height: 400)
+        .frame(width: 684, height: 620)
         .preferredColorScheme(.dark)
-}
-
-#Preview("제목 편집 · 편집 중 · 다크") {
-    let container = PreviewData.makeContainer()
-    TaskListView()
-        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포",
-                                       editing: true, in: container))
-        .modelContainer(container)
-        .frame(width: 684, height: 400)
-        .preferredColorScheme(.dark)
-}
-
-#Preview("제목 편집 · 일반 · 라이트") {
-    let container = PreviewData.makeContainer()
-    TaskListView()
-        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포", in: container))
-        .modelContainer(container)
-        .frame(width: 684, height: 400)
-        .preferredColorScheme(.light)
-}
-
-#Preview("제목 편집 · 편집 중 · 라이트") {
-    let container = PreviewData.makeContainer()
-    TaskListView()
-        .environment(groupPreviewState(group: "고객사 유지보수", selecting: "고객사A 운영 패치 배포",
-                                       editing: true, in: container))
-        .modelContainer(container)
-        .frame(width: 684, height: 400)
-        .preferredColorScheme(.light)
 }
 
 // 마지막 줄 선택 (아래쪽 둥근 모서리가 카드 가장자리와 겹치는지 확인)
 #Preview("마지막 줄 선택 · 라이트") {
     let container = PreviewData.makeContainer()
-    TaskListView()
+    TaskListView(inlineEditor: .constant(nil))
         .environment(groupPreviewState(group: "고객사 유지보수", selecting: "주간 유지보수 보고서 작성", in: container))
         .modelContainer(container)
         .frame(width: 684, height: 400)
@@ -664,7 +683,7 @@ private func groupPreviewState(group name: String, selecting title: String, edit
 // 가운데 줄 선택 (좌우는 카드 테두리 위에, 위아래 구분선은 숨김)
 #Preview("가운데 줄 선택 · 라이트") {
     let container = PreviewData.makeContainer()
-    TaskListView()
+    TaskListView(inlineEditor: .constant(nil))
         .environment(groupPreviewState(group: "고객사 유지보수", selecting: "로그인 세션 만료 오류 원인 확인", in: container))
         .modelContainer(container)
         .frame(width: 684, height: 400)
@@ -673,7 +692,7 @@ private func groupPreviewState(group name: String, selecting title: String, edit
 
 #Preview("가운데 줄 선택 · 다크") {
     let container = PreviewData.makeContainer()
-    TaskListView()
+    TaskListView(inlineEditor: .constant(nil))
         .environment(groupPreviewState(group: "고객사 유지보수", selecting: "로그인 세션 만료 오류 원인 확인", in: container))
         .modelContainer(container)
         .frame(width: 684, height: 400)
@@ -683,7 +702,7 @@ private func groupPreviewState(group name: String, selecting title: String, edit
 // 섹션 제목 바로 아래 첫 줄 선택 (오늘 목록: 고정됨 제목 아래 첫 줄)
 #Preview("섹션 제목 아래 첫 줄 · 다크") {
     let container = PreviewData.makeContainer()
-    TaskListView()
+    TaskListView(inlineEditor: .constant(nil))
         .environment(PreviewData.sampleState(in: container))
         .modelContainer(container)
         .frame(width: 684, height: 600)
