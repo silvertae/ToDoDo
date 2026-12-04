@@ -15,7 +15,7 @@ struct ListRules {
     }
 
     private func isDueToday(_ item: TodoItem) -> Bool {
-        [item.whenDate, item.deadline].contains { date in
+        scheduleDates(for: item).contains { date in
             guard let date else { return false }
             return calendar.startOfDay(for: date) <= startOfToday
         }
@@ -28,10 +28,14 @@ struct ListRules {
 
     /// 오늘 이후인 When·마감 중 이른 날의 startOfDay
     func upcomingDay(_ item: TodoItem) -> Date? {
-        [item.whenDate, item.deadline]
+        scheduleDates(for: item)
             .compactMap { $0.map { calendar.startOfDay(for: $0) } }
             .filter { $0 > startOfToday }
             .min()
+    }
+
+    private func scheduleDates(for item: TodoItem) -> [Date?] {
+        [item.isSomeday ? nil : item.whenDate, item.deadline]
     }
 
     func items(for list: SmartList, from all: [TodoItem]) -> [TodoItem] {
@@ -40,6 +44,8 @@ struct ListRules {
             return TodoSort.sorted(all.filter(isInToday)) { .today(pinned: $0.isPinned) }
         case .upcoming:
             return upcomingSections(from: all).flatMap(\.items)
+        case .someday:
+            return TodoSort.sorted(all.filter { isActive($0) && $0.isSomeday }) { .someday(pinned: $0.isPinned) }
         case .pinned:
             return TodoSort.sorted(all.filter { $0.deletedAt == nil && $0.isPinned && !$0.isCompleted }) { _ in .pinned }
         case .logbook:
@@ -65,6 +71,16 @@ struct ListRules {
         TodoSort.inGroup(all.filter { matches($0, group: group) })
     }
 
+    func items(inProject id: PersistentIdentifier, from all: [TodoItem]) -> [TodoItem] {
+        TodoSort.sorted(all.filter { isActive($0) && $0.project?.persistentModelID == id }) {
+            .project(id, pinned: $0.isPinned)
+        }
+    }
+
+    func count(inProject id: PersistentIdentifier, from all: [TodoItem]) -> Int {
+        all.filter { isActive($0) && $0.project?.persistentModelID == id }.count
+    }
+
     /// 미완료만
     func items(tagged tag: TodoTag, from all: [TodoItem]) -> [TodoItem] {
         TodoSort.sorted(all.filter { matches($0, tag: tag) }) { .tag(tag.persistentModelID, pinned: $0.isPinned) }
@@ -74,14 +90,18 @@ struct ListRules {
     func reorderScope(for item: TodoItem, in selection: SidebarSelection) -> TaskListOrder? {
         switch selection {
         case .group(let id):
-            return item.group?.persistentModelID == id ? .group : nil
+            return item.effectiveGroup?.persistentModelID == id ? .group : nil
+        case .project(let id):
+            return item.project?.persistentModelID == id ? .project(id, pinned: item.isPinned) : nil
         case .unclassified:
-            return item.group == nil ? .group : nil
+            return item.project == nil && item.group == nil ? .group : nil
         case .smart(.today):
             return isDueToday(item) ? .today(pinned: item.isPinned) : nil
         case .smart(.upcoming):
             guard !isDueToday(item), let day = upcomingDay(item) else { return nil }
             return .upcoming(day, pinned: item.isPinned)
+        case .smart(.someday):
+            return item.isSomeday ? .someday(pinned: item.isPinned) : nil
         case .smart(.pinned):
             return item.isPinned ? .pinned : nil
         case .tag(let id):
@@ -96,6 +116,7 @@ struct ListRules {
         switch list {
         case .today: return all.filter(isInToday).count
         case .upcoming: return all.filter(isUpcoming).count
+        case .someday: return all.filter { isActive($0) && $0.isSomeday }.count
         case .pinned: return all.filter { $0.deletedAt == nil && $0.isPinned && !$0.isCompleted }.count
         case .logbook: return all.filter { $0.deletedAt == nil && $0.isCompleted }.count
         case .trash: return all.filter { $0.deletedAt != nil }.count
@@ -111,12 +132,16 @@ struct ListRules {
     }
 
     private func matches(_ item: TodoItem, group: TodoGroup?) -> Bool {
-        guard item.deletedAt == nil, !item.isCompleted else { return false }
-        guard let group else { return item.group == nil }
-        return item.group?.persistentModelID == group.persistentModelID
+        guard isActive(item) else { return false }
+        guard let group else { return item.project == nil && item.group == nil }
+        return item.effectiveGroup?.persistentModelID == group.persistentModelID
     }
 
     private func matches(_ item: TodoItem, tag: TodoTag) -> Bool {
         item.deletedAt == nil && !item.isCompleted && (item.tags ?? []).contains { $0.persistentModelID == tag.persistentModelID }
+    }
+
+    private func isActive(_ item: TodoItem) -> Bool {
+        item.deletedAt == nil && !item.isCompleted
     }
 }

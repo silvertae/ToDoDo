@@ -12,6 +12,8 @@ final class TodoGroup {
     // 역관계(inverse)는 한쪽(여기)에서만 선언한다.
     @Relationship(deleteRule: .nullify, inverse: \TodoItem.group)
     var items: [TodoItem]? = []
+    @Relationship(deleteRule: .nullify, inverse: \TodoProject.group)
+    var projects: [TodoProject]? = []
 
     init() {}
 

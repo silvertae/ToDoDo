@@ -10,6 +10,7 @@ struct SearchPalette: View {
     // @Query: SwiftData에서 목록을 읽어 온다. 데이터가 바뀌면 자동으로 다시 그려진다.
     @Query private var items: [TodoItem]
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
+    @Query(sort: \TodoProject.name) private var projects: [TodoProject]
     @Query(sort: \TodoTag.name) private var tags: [TodoTag]
 
     @State private var query: String
@@ -179,7 +180,7 @@ struct SearchPalette: View {
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                 HStack(spacing: Metrics.s8) {
-                    Text(item.group?.name ?? "미분류")
+                    Text(item.project?.name ?? item.effectiveGroup?.name ?? "미분류")
                     if item.isCompleted { Text("완료") }
                 }
                 .font(Typography.caption)
@@ -223,6 +224,11 @@ struct SearchPalette: View {
                 .frame(width: 14)
         case .group(let id):
             dot(groups.first { $0.persistentModelID == id }?.color.color ?? Theme.off)
+        case .project(let id):
+            Image(systemName: "folder")
+                .font(.system(size: 13))
+                .foregroundStyle(projects.first { $0.persistentModelID == id }?.group?.color.color ?? Theme.subtle)
+                .frame(width: 14)
         case .unclassified:
             dot(Theme.off)
         case .tag:
@@ -241,6 +247,7 @@ struct SearchPalette: View {
         switch destination {
         case .smart(let list): list.title
         case .group(let id): groups.first { $0.persistentModelID == id }?.name ?? ""
+        case .project(let id): projects.first { $0.persistentModelID == id }?.name ?? ""
         case .unclassified: "미분류"
         case .tag(let id): "#" + (tags.first { $0.persistentModelID == id }?.name ?? "")
         }
@@ -258,7 +265,7 @@ struct SearchPalette: View {
     private func compute(_ text: String) -> Results {
         let hasUnclassified = appState.rules.count(in: nil, from: items) > 0
         let destinations = SearchMatcher.destinations(matching: text, groups: groups, tags: tags,
-                                                      hasUnclassified: hasUnclassified)
+                                                      hasUnclassified: hasUnclassified, projects: projects)
         return Results(destinations: destinations, items: SearchMatcher.items(matching: text, in: items))
     }
 

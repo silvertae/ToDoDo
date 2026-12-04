@@ -6,19 +6,28 @@ enum TaskListOrder: Equatable {
     case group
     case today(pinned: Bool)
     case upcoming(Date, pinned: Bool)
+    case someday(pinned: Bool)
     case pinned
     case tag(PersistentIdentifier, pinned: Bool)
+    case project(PersistentIdentifier, pinned: Bool)
 
     private var key: String? {
         switch self {
         case .group: return nil
         case .today(let pinned): return "today/\(pinned)"
         case .upcoming(let day, let pinned): return "upcoming/\(day.timeIntervalSince1970)/\(pinned)"
+        case .someday(let pinned): return "someday/\(pinned)"
         case .pinned: return "pinned"
         case .tag(let id, let pinned):
-            guard let data = try? JSONEncoder.sortedKeysEncoder.encode(id) else { return nil }
-            return "tag/\(data.base64EncodedString())/\(pinned)"
+            return Self.key(for: id, prefix: "tag", pinned: pinned)
+        case .project(let id, let pinned):
+            return Self.key(for: id, prefix: "project", pinned: pinned)
         }
+    }
+
+    private static func key(for id: PersistentIdentifier, prefix: String, pinned: Bool) -> String? {
+        guard let data = try? JSONEncoder.sortedKeysEncoder.encode(id) else { return nil }
+        return "\(prefix)/\(data.base64EncodedString())/\(pinned)"
     }
 
     func rank(_ item: TodoItem) -> Int? {

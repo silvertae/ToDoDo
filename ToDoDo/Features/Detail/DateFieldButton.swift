@@ -8,10 +8,12 @@ struct DateFieldButton: View {
     let today: Date
     let calendar: Calendar
     let display: (Date) -> String
+    private let isSomeday: Binding<Bool>?
     /// 바깥에서 받은 "열림" 연결. nil이면 아래 내부 State를 쓴다.
     private let externalPresented: Binding<Bool>?
     /// 팝오버를 직접 닫았을 때(고르기·지우기·Esc) 불린다. 바깥을 눌러 닫힌 경우에는 불리지 않는다.
     let onDone: () -> Void
+    let onChange: () -> Void
 
     // @State: 이 뷰 안에서만 쓰는 값. 바깥 연결이 없을 때 팝오버가 열렸는지 기억한다.
     @State private var internalPresented = false
@@ -23,6 +25,8 @@ struct DateFieldButton: View {
         calendar: Calendar,
         display: @escaping (Date) -> String,
         isPresented: Binding<Bool>? = nil,
+        isSomeday: Binding<Bool>? = nil,
+        onChange: @escaping () -> Void = {},
         onDone: @escaping () -> Void = {}
     ) {
         self.title = title
@@ -32,6 +36,8 @@ struct DateFieldButton: View {
         self.calendar = calendar
         self.display = display
         self.externalPresented = isPresented
+        self.isSomeday = isSomeday
+        self.onChange = onChange
         self.onDone = onDone
     }
 
@@ -40,40 +46,48 @@ struct DateFieldButton: View {
         externalPresented ?? $internalPresented
     }
 
+    private var displayValue: String {
+        if isSomeday?.wrappedValue == true { return "언젠가는" }
+        return date.map(display) ?? "없음"
+    }
+
     var body: some View {
         Button {
             isPresented.wrappedValue = true
         } label: {
-            Text(date.map(display) ?? "없음")
+            Text(displayValue)
                 .font(Typography.sidebarItem)
-                .foregroundStyle(date == nil ? Theme.subtle : Theme.ink)
+                .foregroundStyle(date == nil && isSomeday?.wrappedValue != true ? Theme.subtle : Theme.ink)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title) 날짜 고르기")
+        .accessibilityValue(displayValue)
         // .popover: 버튼 옆에 떠 있는 작은 창
         .popover(isPresented: isPresented, arrowEdge: .bottom) {
             DateChoiceContent(
                 currentDate: date, today: today, calendar: calendar,
-                onPick: { picked in
-                    // 무엇을 고르든 그날 0시로 맞춰 저장
-                    date = DayNormalizer.startOfDay(picked, calendar: calendar)
-                    isPresented.wrappedValue = false
-                    onDone()
-                },
-                onClear: {
-                    date = nil
-                    isPresented.wrappedValue = false
-                    onDone()
-                },
-                onCancel: {
-                    isPresented.wrappedValue = false
-                    onDone()
-                }
+                onPick: { updateDate(DayNormalizer.startOfDay($0, calendar: calendar)) },
+                onClear: { updateDate(nil) },
+                onCancel: finish,
+                onSomeday: isSomeday == nil ? nil : { updateDate(nil, someday: true) },
+                isSomeday: isSomeday?.wrappedValue == true
             )
             // 팝오버 바탕(화살표 포함) 전체를 달력 카드 색으로 칠한다. 팝오버 자체가 카드가 되어 이중 카드가 생기지 않는다.
             .presentationBackground { CalendarStyle.cardFill }
         }
+    }
+
+    private func updateDate(_ newDate: Date?, someday: Bool = false) {
+        date = newDate
+        isSomeday?.wrappedValue = someday
+        onChange()
+        finish()
+    }
+
+    private func finish() {
+        isPresented.wrappedValue = false
+        onDone()
     }
 }
 
@@ -86,6 +100,8 @@ struct DateChoiceContent: View {
     let onClear: () -> Void
     /// Esc로 닫을 때
     var onCancel: () -> Void = {}
+    var onSomeday: (() -> Void)? = nil
+    var isSomeday = false
     /// 프리뷰 전용: 커서·마우스 올림을 고정해 그릴 날. 앱에서는 nil.
     var previewCursor: Date? = nil
     var previewHover: Date? = nil
@@ -100,7 +116,7 @@ struct DateChoiceContent: View {
                     .buttonStyle(QuickChipStyle(textColor: CalendarStyle.number))
                 }
                 Spacer(minLength: 0)
-                if currentDate != nil {
+                if currentDate != nil || isSomeday {
                     Button("지우기", action: onClear)
                         .buttonStyle(QuickChipStyle(textColor: CalendarStyle.weekday))
                 }
@@ -111,6 +127,11 @@ struct DateChoiceContent: View {
                 initialCursor: previewCursor, previewHover: previewHover,
                 onPick: onPick
             )
+            if let onSomeday {
+                Button("언젠가는…", action: onSomeday)
+                    .buttonStyle(QuickChipStyle(textColor: CalendarStyle.number))
+                    .accessibilityAddTraits(isSomeday ? .isSelected : [])
+            }
         }
         .padding(.horizontal, Metrics.s16)
         .padding(.top, Metrics.s16)

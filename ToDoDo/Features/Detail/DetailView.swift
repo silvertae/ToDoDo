@@ -35,6 +35,7 @@ private struct DetailContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // @Query: 저장된 그룹을 order 순으로 읽어 온다 (그룹 고르기 메뉴용)
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
+    @Query(sort: \TodoProject.name) private var projects: [TodoProject]
     // @FocusState: 어떤 입력창에 커서가 있는지 나타내는 값
     @FocusState private var titleFocused: Bool
     /// 제목을 입력 칸(TextField)으로 보여 줄지. false면 글자(Text)로 보여 주고, 누르면 편집 시작.
@@ -56,11 +57,8 @@ private struct DetailContent: View {
             .padding(.top, Metrics.s32)
             .padding(.bottom, Metrics.s24)
         }
-        // 고정·그룹·날짜가 바뀌면 바로 저장한다 (태그·하위 할 일과 같은 방식).
-        // .onChange(of:): 값이 바뀔 때마다 실행. 값 비교가 되는 타입이어야 한다.
+        // 고정·마감이 바뀌면 바로 저장한다.
         .onChange(of: item.isPinned) { _, _ in save() }
-        .onChange(of: item.group) { _, _ in save() }
-        .onChange(of: item.whenDate) { _, _ in save() }
         .onChange(of: item.deadline) { _, _ in save() }
         // 목록에서 제목을 고치는 등 모델 제목이 바뀌면, 편집 중이 아닐 때 임시 글자도 맞춘다.
         .onChange(of: item.title) { _, newTitle in
@@ -128,7 +126,8 @@ private struct DetailContent: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: Metrics.s8) {
-            GroupPickerButton(group: $item.group, groups: groups, isPresented: popoverBinding(.group),
+            GroupPickerButton(location: locationBinding, groups: groups, projects: projects,
+                              isPresented: popoverBinding(.group),
                               onDone: { appState.requestListFocus() })
             if isEditingTitle {
                 // axis: .vertical — 긴 제목은 여러 줄로 늘어난다
@@ -167,6 +166,13 @@ private struct DetailContent: View {
         }
     }
 
+    private var locationBinding: Binding<TaskLocation> {
+        Binding(
+            get: { TaskLocation(item: item) },
+            set: { appState.moveItem(item, to: $0, in: modelContext, commit: appState.commit) }
+        )
+    }
+
     private var fields: some View {
         VStack(spacing: 0) {
             field("언제 할지") {
@@ -175,6 +181,8 @@ private struct DetailContent: View {
                     today: appState.today, calendar: appState.calendar,
                     display: appState.dueText.detailWhen,
                     isPresented: whenPopoverBinding,
+                    isSomeday: $item.isSomeday,
+                    onChange: save,
                     onDone: { appState.requestListFocus() }
                 )
             }

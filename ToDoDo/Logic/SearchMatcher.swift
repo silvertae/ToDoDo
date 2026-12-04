@@ -46,16 +46,19 @@ enum SearchMatcher {
 
     /// 이동할 곳 후보. 입력이 비면 자동 목록 + 그룹 전체, 아니면 이름에 입력이 든 것만.
     static func destinations(matching query: String, groups: [TodoGroup], tags: [TodoTag],
-                             hasUnclassified: Bool) -> [SidebarSelection] {
+                             hasUnclassified: Bool, projects: [TodoProject] = []) -> [SidebarSelection] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty {
-            return SmartList.allCases.map { .smart($0) } + groups.map { .group($0.persistentModelID) }
+            return SmartList.allCases.map { .smart($0) }
+                + groups.map { .group($0.persistentModelID) }
+                + projects.map { .project($0.persistentModelID) }
         }
         let tagText = TagEditing.normalizedName(text) ?? text
 
         var result: [SidebarSelection] = []
         result += SmartList.allCases.filter { $0.title.localizedStandardContains(text) }.map { .smart($0) }
         result += groups.filter { $0.name.localizedStandardContains(text) }.map { .group($0.persistentModelID) }
+        result += projects.filter { $0.name.localizedStandardContains(text) }.map { .project($0.persistentModelID) }
         if hasUnclassified && "미분류".localizedStandardContains(text) {
             result.append(.unclassified)
         }
@@ -66,6 +69,7 @@ enum SearchMatcher {
     /// 검색 결과를 눌렀을 때 열 사이드바 목적지.
     static func destination(for item: TodoItem) -> SidebarSelection {
         if item.isCompleted { return .smart(.logbook) }
+        if let project = item.project { return .project(project.persistentModelID) }
         if let group = item.group { return .group(group.persistentModelID) }
         return .unclassified
     }

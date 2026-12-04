@@ -16,21 +16,25 @@ struct ToDoDoApp: App {
         let container: ModelContainer
         // 샘플 저장소와 테스트에서는 알림과 외부 자동화를 끈다.
         // (샘플 마감이 실제 알림을 덮어쓰거나, 테스트가 알림 권한을 묻지 않게)
-        var shouldStartIntegrations = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+        let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        var shouldStartIntegrations = !isTesting
         do {
-            #if DEBUG
-            // 실행 인수 `-sampleStore YES`로 켠다. 진짜 저장소와 다른 파일을 쓰므로 실제 데이터는 건드리지 않는다.
-            if UserDefaults.standard.bool(forKey: "sampleStore") {
-                let url = URL.applicationSupportDirectory.appending(path: "ToDoDo-sample.store")
-                container = try AppSchema.makeContainer(url: url)
-                _ = try SampleData.seedIfEmpty(count: 1000, in: container.mainContext, now: Date(), calendar: .current)
-                shouldStartIntegrations = false
+            if isTesting {
+                container = try AppSchema.makeContainer(inMemory: true)
             } else {
+                #if DEBUG
+                if UserDefaults.standard.bool(forKey: "sampleStore") {
+                    let url = URL.applicationSupportDirectory.appending(path: "ToDoDo-sample.store")
+                    container = try AppSchema.makeContainer(url: url)
+                    _ = try SampleData.seedIfEmpty(count: 1000, in: container.mainContext, now: Date(), calendar: .current)
+                    shouldStartIntegrations = false
+                } else {
+                    container = try AppSchema.makeContainer(inMemory: false)
+                }
+                #else
                 container = try AppSchema.makeContainer(inMemory: false)
+                #endif
             }
-            #else
-            container = try AppSchema.makeContainer(inMemory: false)
-            #endif
         } catch {
             // 만들지 못하면 앱을 계속할 수 없으므로 fatalError.
             fatalError("ModelContainer 생성 실패: \(error)")
@@ -85,7 +89,7 @@ struct ShellCommands: Commands {
                 .disabled(actions == nil)
             Divider()
             // zip: 목록과 단축키 숫자를 짝지어 돌린다 (오늘=1 … Logbook=4)
-            ForEach(Array(zip(SmartList.allCases, ["1", "2", "3", "4"])), id: \.0) { list, key in
+            ForEach(Array(zip([SmartList.today, .upcoming, .pinned, .logbook], ["1", "2", "3", "4"])), id: \.0) { list, key in
                 Button(list.title) { actions?.showList(list) }
                     .keyboardShortcut(KeyEquivalent(Character(key)))
                     .disabled(actions == nil)
@@ -110,7 +114,7 @@ struct ShellCommands: Commands {
             Button(actions?.isPinned == true ? "고정 해제" : "고정") { actions?.togglePin() }
                 .keyboardShortcut("p")
                 .disabled(!hasSelection)
-            Button("그룹 이동") { actions?.moveToGroup() }
+            Button("그룹 또는 프로젝트로 이동") { actions?.moveToGroup() }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
                 .disabled(!hasSelection)
         }

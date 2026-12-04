@@ -24,14 +24,29 @@ enum ItemActions {
 
     /// When을 오늘 0시로 둔다.
     static func sendToToday(_ item: TodoItem, today: Date, calendar: Calendar) {
-        item.whenDate = QuickDate.today.date(today: today, calendar: calendar)
+        setWhen(item, date: QuickDate.today.date(today: today, calendar: calendar), isSomeday: false)
+    }
+
+    static func setWhen(_ item: TodoItem, date: Date?, isSomeday: Bool) {
+        item.isSomeday = isSomeday
+        item.whenDate = isSomeday ? nil : date
     }
 
     /// 할 일을 다른 그룹(nil = 미분류)으로 옮긴다. 이미 그 그룹이면 아무것도 바꾸지 않고 false.
     static func moveToGroup(_ item: TodoItem, to group: TodoGroup?) -> Bool {
         // === : 같은 객체인지 비교 (둘 다 nil이어도 같은 것으로 본다)
-        if item.group === group { return false }
+        guard item.project != nil || item.group !== group else { return false }
+        item.project = nil
         item.group = group
+        item.manualOrder = nil
+        return true
+    }
+
+    @discardableResult
+    static func moveToProject(_ item: TodoItem, to project: TodoProject) -> Bool {
+        guard item.project !== project else { return false }
+        item.project = project
+        item.group = project.group
         item.manualOrder = nil
         return true
     }

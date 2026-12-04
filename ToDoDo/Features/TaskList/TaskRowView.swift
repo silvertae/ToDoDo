@@ -205,14 +205,19 @@ struct TaskRowView: View {
     @ViewBuilder
     private var metaLine: some View {
         let tagText = item.sortedTags.map { "#\($0.name)" }.joined(separator: " ")
-        if item.group != nil || !tagText.isEmpty {
+        let group = item.effectiveGroup
+        let project = item.project
+        if project != nil || group != nil || !tagText.isEmpty {
             HStack(spacing: Metrics.s8) {
-                if let group = item.group {
+                if project != nil {
+                    Image(systemName: "folder")
+                        .foregroundStyle(group?.color.color ?? Theme.subtle)
+                } else if let group {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(group.color.color)
                         .frame(width: 8, height: 8)
                 }
-                Text(metaText(groupName: item.group?.name, tagText: tagText))
+                Text(metaText(groupName: project?.name ?? group?.name, tagText: tagText))
                     .lineLimit(1)
             }
             .font(Typography.caption)

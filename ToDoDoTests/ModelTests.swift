@@ -10,12 +10,13 @@ struct ModelTests {
         try AppSchema.makeContainer(inMemory: true)
     }
 
-    @Test func 스키마_버전은_4_0_0() {
+    @Test func 스키마_버전은_5_0_0() {
         #expect(SchemaV1.versionIdentifier == Schema.Version(1, 0, 0))
         #expect(SchemaV2.versionIdentifier == Schema.Version(2, 0, 0))
         #expect(SchemaV3.versionIdentifier == Schema.Version(3, 0, 0))
         #expect(SchemaV4.versionIdentifier == Schema.Version(4, 0, 0))
-        #expect(AppMigrationPlan.schemas.count == 4)
+        #expect(SchemaV5.versionIdentifier == Schema.Version(5, 0, 0))
+        #expect(AppMigrationPlan.schemas.count == 5)
     }
 
     @Test func 디스크_저장소를_다시_열어도_데이터가_남는다() throws {
@@ -139,6 +140,49 @@ struct ModelTests {
         let item = try #require(reopened.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
         #expect(scope.rank(item) == 2)
         #expect(item.manualOrder == 7)
+    }
+
+    @Test func V4_저장소의_일정과_관계와_목록_순서를_보존한다() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("v4.store")
+        let when = day(2026, 12, 2)
+        let deadline = day(2026, 12, 9)
+        do {
+            let schema = Schema(versionedSchema: SchemaV4.self)
+            let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+            let group = SchemaV4.TodoGroup()
+            group.name = "기존 그룹"
+            let tag = SchemaV4.TodoTag()
+            tag.name = "기존 태그"
+            let subtask = SchemaV4.Subtask()
+            subtask.title = "기존 하위 할 일"
+            let item = SchemaV4.TodoItem()
+            container.mainContext.insert(item)
+            item.title = "기존 할 일"
+            item.group = group
+            item.tags = [tag]
+            item.subtasks = [subtask]
+            item.whenDate = when
+            item.deadline = deadline
+            item.manualOrder = 7
+            item.listOrders = Data(#"{"today/false":2}"#.utf8)
+            try container.mainContext.save()
+        }
+
+        let reopened = try AppSchema.makeContainer(url: url)
+        let item = try #require(reopened.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
+        #expect(item.title == "기존 할 일")
+        #expect(item.group?.name == "기존 그룹")
+        #expect(item.tags?.map(\.name) == ["기존 태그"])
+        #expect(item.subtasks?.map(\.title) == ["기존 하위 할 일"])
+        #expect(item.whenDate == when)
+        #expect(item.deadline == deadline)
+        #expect(item.manualOrder == 7)
+        #expect(TaskListOrder.today(pinned: false).rank(item) == 2)
+        #expect(!item.isSomeday)
+        #expect(item.project == nil)
     }
 
     @Test func 빈_제목은_제목_없음으로_보인다() {

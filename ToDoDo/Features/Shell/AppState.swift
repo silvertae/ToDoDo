@@ -8,6 +8,7 @@ import Observation
 enum SidebarSelection: Hashable {
     case smart(SmartList)
     case group(PersistentIdentifier)
+    case project(PersistentIdentifier)
     case unclassified
     case tag(PersistentIdentifier)
 }
@@ -35,11 +36,23 @@ final class AppState {
         let group = FetchDescriptor<TodoGroup>(predicate: #Predicate { $0.persistentModelID == target })
         guard let item = try? context.fetch(task).first,
               let destination = try? context.fetch(group).first else { return false }
+        return moveItem(item, to: .group(destination), in: context, commit: commit)
+    }
 
+    @discardableResult
+    func moveItem(_ item: TodoItem, to location: TaskLocation, in context: ModelContext,
+                  commit: Persistence.Commit) -> Bool {
         let previousGroup = item.group
+        let previousProject = item.project
         let previousOrder = item.manualOrder
-        guard ItemActions.moveToGroup(item, to: destination) else { return false }
+        let moved = switch location {
+        case .unclassified: ItemActions.moveToGroup(item, to: nil)
+        case .group(let group): ItemActions.moveToGroup(item, to: group)
+        case .project(let project): ItemActions.moveToProject(item, to: project)
+        }
+        guard moved else { return false }
         guard Persistence.save(context, commit: commit) else {
+            item.project = previousProject
             item.group = previousGroup
             item.manualOrder = previousOrder
             return false
@@ -118,10 +131,12 @@ final class AppState {
     var dueText: DueText { DueText(today: today, calendar: calendar) }
 
     /// 선택한 그룹·태그가 사라졌으면 오늘로 돌아간다.
-    func validateSidebar(groups: [TodoGroup], tags: [TodoTag]) {
+    func validateSidebar(groups: [TodoGroup], tags: [TodoTag], projects: [TodoProject] = []) {
         switch sidebar {
         case .group(let id):
             if !groups.contains(where: { $0.persistentModelID == id }) { sidebar = .smart(.today) }
+        case .project(let id):
+            if !projects.contains(where: { $0.persistentModelID == id }) { sidebar = .smart(.today) }
         case .tag(let id):
             if !tags.contains(where: { $0.persistentModelID == id }) { sidebar = .smart(.today) }
         case .smart, .unclassified:
@@ -141,7 +156,8 @@ final class AppState {
     /// 지금 사이드바 선택에 맞는 기본값으로 새 할 일을 만들고 선택한다.
     /// groups/tags: 선택된 식별자를 실제 모델로 찾기 위한 목록.
     @discardableResult
-    func makeNewItem(in context: ModelContext, groups: [TodoGroup], tags: [TodoTag]) -> TodoItem {
+    func makeNewItem(in context: ModelContext, groups: [TodoGroup], tags: [TodoTag],
+                     projects: [TodoProject] = []) -> TodoItem {
         let item = TodoItem()
         context.insert(item)
         switch sidebar {
@@ -149,8 +165,14 @@ final class AppState {
             item.whenDate = QuickDate.today.date(today: today, calendar: calendar)  // 시각 없이 날짜만
         case .smart(.pinned):
             item.isPinned = true
+        case .smart(.someday):
+            ItemActions.setWhen(item, date: nil, isSomeday: true)
         case .group(let id):
             item.group = groups.first { $0.persistentModelID == id }
+        case .project(let id):
+            if let project = projects.first(where: { $0.persistentModelID == id }) {
+                ItemActions.moveToProject(item, to: project)
+            }
         case .tag(let id):
             if let tag = tags.first(where: { $0.persistentModelID == id }) {
                 item.tags = [tag]
