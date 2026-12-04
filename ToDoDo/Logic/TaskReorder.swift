@@ -19,22 +19,29 @@ enum TaskReorder {
 
     @discardableResult
     static func move(_ sourceID: PersistentIdentifier, relativeTo targetID: PersistentIdentifier,
-                     placement: Placement, in selection: SidebarSelection,
+                     placement: Placement, in selection: SidebarSelection, upcomingDay: Date? = nil,
                      rules: ListRules = ListRules(today: .now, calendar: .current), context: ModelContext,
                      commit: Persistence.Commit = Persistence.commit) -> Bool {
         guard sourceID != targetID else { return false }
+
+        func scope(for item: TodoItem) -> TaskListOrder? {
+            rules.reorderScope(for: item, in: selection, upcomingDay: upcomingDay)
+        }
 
         guard let items = try? context.fetch(FetchDescriptor<TodoItem>()),
               let source = items.first(where: { $0.persistentModelID == sourceID }),
               let target = items.first(where: { $0.persistentModelID == targetID }),
               active(source), active(target), source.isPinned == target.isPinned,
-              let scope = rules.reorderScope(for: source, in: selection),
-              rules.reorderScope(for: target, in: selection) == scope else { return false }
+              let order = scope(for: source), scope(for: target) == order else { return false }
 
         let matching = items.filter {
-            !$0.isDeleted && $0.isPinned == source.isPinned && rules.reorderScope(for: $0, in: selection) == scope
+            !$0.isDeleted && $0.isPinned == source.isPinned && scope(for: $0) == order
         }
-        let partition = TodoSort.sorted(matching) { _ in scope }
+        // 달력은 기본 순서가 같은 할 일을 식별자 순서로 표시한다.
+        let partitionInput = upcomingDay != nil && selection == .smart(.upcoming)
+            ? matching.sorted { $0.persistentModelID < $1.persistentModelID }
+            : matching
+        let partition = TodoSort.sorted(partitionInput) { _ in order }
         let activeItems = partition.filter { active($0) }
         var reordered = activeItems.filter { $0 !== source }
         guard let targetIndex = reordered.firstIndex(where: { $0 === target }) else { return false }
@@ -49,9 +56,9 @@ enum TaskReorder {
         }
         var previousOrders: [(TodoItem, Int?, Data?)] = []
         do {
-            for (order, item) in newPartition.enumerated() where scope.rank(item) != order {
+            for (rank, item) in newPartition.enumerated() where order.rank(item) != rank {
                 previousOrders.append((item, item.manualOrder, item.listOrders))
-                try scope.setRank(order, on: item)
+                try order.setRank(rank, on: item)
             }
             if Persistence.save(context, commit: commit) { return true }
         } catch {

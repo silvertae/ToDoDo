@@ -133,6 +133,42 @@ struct TaskReorderTests {
         #expect(rules.items(in: nil, from: items).map(\.title) == ["A", "B", "C", "D", "E"])
     }
 
+    @Test func 다가오는_날의_예정과_마감은_해당_날짜의_순서만_바꾼다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = try makeItems(in: context)
+        let today = day(2026, 12, 2, hour: 0)
+        let future = day(2026, 12, 5, hour: 0)
+        let later = day(2026, 12, 8, hour: 0)
+        let rules = ListRules(today: today, calendar: testCalendar)
+        let a = items[0]
+        let b = items[1]
+        let c = items[2]
+        a.whenDate = today
+        a.deadline = day(2026, 12, 5, hour: 19)
+        b.whenDate = future
+        b.deadline = later
+        c.whenDate = later
+        let todayOrder = TaskListOrder.today(pinned: false)
+        let laterOrder = TaskListOrder.upcoming(later, pinned: false)
+        try todayOrder.setRank(8, on: a)
+        try laterOrder.setRank(9, on: b)
+        try context.save()
+
+        #expect(TaskReorder.move(b.persistentModelID, relativeTo: a.persistentModelID, placement: .before,
+                                 in: .smart(.upcoming), upcomingDay: day(2026, 12, 5, hour: 12),
+                                 rules: rules, context: context))
+        #expect(!TaskReorder.move(b.persistentModelID, relativeTo: c.persistentModelID, placement: .after,
+                                  in: .smart(.upcoming), upcomingDay: future, rules: rules, context: context))
+
+        let futureOrder = TaskListOrder.upcoming(future, pinned: false)
+        #expect(futureOrder.rank(b) == 0)
+        #expect(futureOrder.rank(a) == 1)
+        #expect(futureOrder.rank(c) == nil)
+        #expect(todayOrder.rank(a) == 8)
+        #expect(laterOrder.rank(b) == 9)
+    }
+
     @Test func 고정됨과_태그는_다른_목록의_수동_순서에_영향을_주지_않는다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext

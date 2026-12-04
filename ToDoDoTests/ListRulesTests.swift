@@ -156,6 +156,23 @@ struct ListRulesTests {
         #expect(sections[1].items.map(\.title) == ["b"])
     }
 
+    @Test func 다가오는_일_개수는_미래_일정이_있는_할_일을_한_번씩_센다() {
+        let future = day(2026, 12, 7)
+        let alsoToday = make("오늘과 겹침", when: today, deadline: future)
+        let twoFutureDates = make("미래 날짜 두 개", when: future, deadline: day(2026, 12, 9))
+        let someday = make("언젠가는", deadline: future)
+        ItemActions.setWhen(someday, date: nil, isSomeday: true)
+        let staleSomeday = make("남아 있는 실행일", when: future)
+        staleSomeday.isSomeday = true
+        let completed = make("완료", when: future, completed: today)
+        let deleted = make("휴지통", deadline: future)
+        deleted.deletedAt = today
+        let past = make("지난 일", when: day(2026, 12, 1))
+
+        #expect(rules.count(for: .upcoming, from: [alsoToday, twoFutureDates, someday, staleSomeday,
+                                                    completed, deleted, past]) == 3)
+    }
+
     @Test func 개수_도우미는_items_개수와_같다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)  // 컨테이너를 변수로 붙들어 둔다
         let context = container.mainContext

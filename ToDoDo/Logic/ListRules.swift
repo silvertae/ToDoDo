@@ -87,7 +87,7 @@ struct ListRules {
     }
 
     /// 완료하거나 휴지통에 넣은 행도 목록으로 돌아올 때 기존 순서를 사용할 수 있게 같은 구역으로 분류한다.
-    func reorderScope(for item: TodoItem, in selection: SidebarSelection) -> TaskListOrder? {
+    func reorderScope(for item: TodoItem, in selection: SidebarSelection, upcomingDay: Date? = nil) -> TaskListOrder? {
         switch selection {
         case .group(let id):
             return item.effectiveGroup?.persistentModelID == id ? .group : nil
@@ -98,7 +98,14 @@ struct ListRules {
         case .smart(.today):
             return isDueToday(item) ? .today(pinned: item.isPinned) : nil
         case .smart(.upcoming):
-            guard !isDueToday(item), let day = upcomingDay(item) else { return nil }
+            if let upcomingDay {
+                let day = calendar.startOfDay(for: upcomingDay)
+                guard day > startOfToday, scheduleDates(for: item).contains(where: { date in
+                    date.map { calendar.isDate($0, inSameDayAs: day) } ?? false
+                }) else { return nil }
+                return .upcoming(day, pinned: item.isPinned)
+            }
+            guard !isDueToday(item), let day = self.upcomingDay(item) else { return nil }
             return .upcoming(day, pinned: item.isPinned)
         case .smart(.someday):
             return item.isSomeday ? .someday(pinned: item.isPinned) : nil
@@ -111,11 +118,11 @@ struct ListRules {
         }
     }
 
-    // 개수만 필요할 때는 정렬하지 않고 걸러서 센다 (items(...).count와 같은 값)
+    // 다가오는 일 달력에 여러 번 나오는 할 일도 사이드바에서는 한 번만 센다.
     func count(for list: SmartList, from all: [TodoItem]) -> Int {
         switch list {
         case .today: return all.filter(isInToday).count
-        case .upcoming: return all.filter(isUpcoming).count
+        case .upcoming: return all.filter { isActive($0) && upcomingDay($0) != nil }.count
         case .someday: return all.filter { isActive($0) && $0.isSomeday }.count
         case .pinned: return all.filter { $0.deletedAt == nil && $0.isPinned && !$0.isCompleted }.count
         case .logbook: return all.filter { $0.deletedAt == nil && $0.isCompleted }.count
