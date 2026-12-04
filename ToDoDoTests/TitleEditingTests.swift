@@ -27,14 +27,6 @@ struct TitleEditingTests {
         #expect(item.title == "같음")
     }
 
-    @Test func 선택된_줄의_제목_클릭은_편집_시작() {
-        #expect(TitleEditing.clickAction(rowIsSelected: true) == .startEditing)
-    }
-
-    @Test func 선택_안_된_줄의_제목_클릭은_선택만() {
-        #expect(TitleEditing.clickAction(rowIsSelected: false) == .select)
-    }
-
     @Test func AppState로_이름을_바꾸면_저장된다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext

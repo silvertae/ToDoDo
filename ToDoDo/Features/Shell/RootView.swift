@@ -24,11 +24,12 @@ extension FocusedValues {
     @Entry var shellActions: ShellActions?
 }
 
-/// 3단 화면: 사이드바 → 할 일 목록 → 상세.
+/// 사이드바와 할 일 목록. 편집 카드는 목록 안에서 열린다.
 struct RootView: View {
     // @State: 이 뷰가 소유하는 상태. AppState 객체를 한 번만 만들고 유지한다.
     @State private var appState: AppState
     @State private var paneLayout: PaneLayout
+    @State private var inlineEditor: InlineTaskEditor?
     // @AppStorage: UserDefaults에 저장되는 값 (앱을 껐다 켜도 유지)
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
     @Environment(\.colorScheme) private var colorScheme
@@ -44,12 +45,12 @@ struct RootView: View {
     }
 
     var body: some View {
-        MainPaneSplit(layout: $paneLayout, addItem: addItem)
+        MainPaneSplit(layout: $paneLayout, inlineEditor: $inlineEditor, addItem: addItem)
         .overlay { LiftedTaskOverlay() }
         // 검색 창: 메인 화면 위에 띄운다. 바깥은 투명한 클릭 영역(어둡게 덮지 않는다).
         .overlay(alignment: .top) {
             if appState.isSearchPresented {
-                SearchPalette(onOpenResult: { paneLayout.show(.list) })
+                SearchPalette(onOpenResult: dismissEditor)
                     // 등장·사라짐: 살짝 작아지며 옅어짐. 동작 줄이기면 투명도만.
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             }
@@ -97,7 +98,7 @@ struct RootView: View {
             newItem: addItem,
             showList: { list in
                 appState.isSearchPresented = false
-                paneLayout.show(.list)
+                dismissEditor()
                 appState.sidebar = .smart(list)
                 appState.requestListFocus()
             },
@@ -115,9 +116,7 @@ struct RootView: View {
                 }
             },
             editDeadline: {
-                guard selectedItem() != nil else { return }
-                paneLayout.show(.detail)
-                appState.detailPopover = .deadline
+                openEditorPopover(.deadline)
             },
             isPinned: selectedItem()?.isPinned ?? false,
             togglePin: {
@@ -127,9 +126,7 @@ struct RootView: View {
                 }
             },
             moveToGroup: {
-                guard selectedItem() != nil else { return }
-                paneLayout.show(.detail)
-                appState.detailPopover = .group
+                openEditorPopover(.group)
             },
             openSearch: { appState.isSearchPresented = true }
         )
@@ -137,11 +134,22 @@ struct RootView: View {
 
     private func addItem() {
         appState.isSearchPresented = false
-        paneLayout.show(.list)
-        paneLayout.show(.detail)
+        dismissEditor()
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
             _ = appState.makeNewItem(in: modelContext, groups: groups, tags: tags)
         }
+    }
+
+    private func openEditorPopover(_ popover: AppState.DetailPopover) {
+        guard let item = selectedItem() else { return }
+        let id = item.persistentModelID
+        inlineEditor = InlineTaskEditor(itemID: id, list: appState.sidebar, focusesTitle: false, revealsRow: true)
+        appState.detailPopover = popover
+    }
+
+    private func dismissEditor() {
+        inlineEditor = nil
+        appState.detailPopover = nil
     }
 }
 
@@ -165,13 +173,12 @@ struct RootView: View {
     let container = PreviewData.makeContainer()
     var layout = PaneLayout()
     layout.toggle(.sidebar)
-    layout.toggle(.detail)
     return RootView(appState: PreviewData.sampleState(in: container), paneLayout: layout)
         .modelContainer(container)
         .frame(width: 684, height: 640)
 }
 
-#Preview("좁은 3단 창") {
+#Preview("좁은 창") {
     let container = PreviewData.makeContainer()
     RootView(appState: PreviewData.sampleState(in: container))
         .modelContainer(container)
