@@ -8,13 +8,16 @@ struct TagEditor: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppState.self) private var appState
     @State private var draft = ""
     @FocusState private var fieldFocused: Bool  // 커서가 입력 칸에 있는지
 
     var body: some View {
         FlowLayout(spacing: Metrics.s4) {
             ForEach(item.sortedTags) { tag in
-                TagChip(name: tag.name) { remove(tag) }
+                TagChip(name: tag.name, onFilter: { appState.toggleTagFilter(tag) }) {
+                    remove(tag)
+                }
                     // 새 칩은 살짝 커지며 나타난다. 동작 줄이기에서는 opacity만.
                     .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9)))
             }
@@ -68,6 +71,7 @@ struct TagEditor: View {
 /// 태그 칩 하나: `#이름` + 마우스를 올리면 보이는 x 버튼.
 private struct TagChip: View {
     let name: String
+    let onFilter: () -> Void
     let onRemove: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -75,10 +79,10 @@ private struct TagChip: View {
 
     var body: some View {
         HStack(spacing: Metrics.s4) {
-            Text("#\(name)")
-                .font(Typography.caption)
-                .foregroundStyle(Theme.muted)
-                .lineLimit(1)
+            Button(action: onFilter) { title }
+                .buttonStyle(.plain)
+                .help("\(name) 태그로 필터")
+                .accessibilityLabel("\(name) 태그로 필터")
             // x 자리는 항상 비워 둔다. 나타날 때 칩 너비가 바뀌면 줄바꿈이 흔들리기 때문.
             Button(action: onRemove) {
                 Image(systemName: "xmark")
@@ -105,9 +109,17 @@ private struct TagChip: View {
             }
         }
         // 마우스를 못 쓰는 경우(VoiceOver)에도 뗄 수 있게 동작을 하나 붙인다.
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("태그 \(name)")
         .accessibilityAction(named: "태그 떼기", onRemove)
+    }
+
+    private var title: some View {
+        Text("#\(name)")
+            .font(Typography.caption)
+            .foregroundStyle(Theme.muted)
+            .lineLimit(1)
+            .contentShape(Rectangle())
     }
 }
 
@@ -167,5 +179,6 @@ private struct FlowLayout: Layout {
     .frame(width: Metrics.detailWidth, alignment: .leading)
     .background(Theme.panel)
     .modelContainer(container)
+    .environment(AppState())
     .preferredColorScheme(.dark)
 }

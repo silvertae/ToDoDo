@@ -47,7 +47,20 @@ final class AppState {
         return true
     }
 
-    var sidebar: SidebarSelection = .smart(.today)
+    var sidebar: SidebarSelection = .smart(.today) {
+        didSet {
+            guard sidebar != oldValue else { return }
+            selectedTagFilter = nil
+            upcomingDay = nil
+        }
+    }
+    var selectedTagFilter: TaskTagFilter.Option?
+    var upcomingDay: Date?
+
+    func toggleTagFilter(_ tag: TodoTag) {
+        let option = TaskTagFilter.Option(tag)
+        selectedTagFilter = selectedTagFilter?.id == option.id ? nil : option
+    }
     var selectedItemID: PersistentIdentifier?
     /// 방금 만든 할 일의 ID. 상세 화면이 이 ID와 같은 할 일을 열 때만 제목 입력 칸을 연다 (한 번 쓰면 비운다).
     var titleEditRequestID: PersistentIdentifier?
@@ -111,6 +124,8 @@ final class AppState {
     /// 검색 결과를 연다: 목록을 옮기고, 할 일이면 선택하고(목적지만이면 선택을 비우고), 창을 닫고 목록에 포커스를 준다.
     func openSearchResult(_ destination: SidebarSelection, itemID: PersistentIdentifier?) {
         sidebar = destination
+        selectedTagFilter = nil
+        upcomingDay = nil
         selectedItemID = itemID
         isSearchPresented = false
         requestListFocus()
@@ -158,13 +173,18 @@ final class AppState {
                 item.tags = [tag]
             }
         case .smart(.upcoming):
-            item.whenDate = QuickDate.tomorrow.date(today: today, calendar: calendar)
+            item.whenDate = upcomingDay ?? QuickDate.tomorrow.date(today: today, calendar: calendar)
         case .smart(.logbook), .smart(.trash):
             // 완료 기록과 휴지통에서 새 할 일을 만들면 오늘로 옮긴다.
             sidebar = .smart(.today)
             item.whenDate = QuickDate.today.date(today: today, calendar: calendar)
         case .unclassified:
             break
+        }
+        if let tagID = selectedTagFilter?.id,
+           let tag = tags.first(where: { $0.persistentModelID == tagID }),
+           !(item.tags ?? []).contains(where: { $0.persistentModelID == tagID }) {
+            item.tags = (item.tags ?? []) + [tag]
         }
         // 저장 전 ID는 임시값이라 저장 후 바뀐다. 먼저 저장해 영구 ID로 선택한다.
         // (실패하면 토스트가 뜨고, 할 일은 임시 ID로 선택된 채 다음 저장을 기다린다)

@@ -20,14 +20,29 @@ struct TaskListView: View {
     @GestureState private var handleDragID: PersistentIdentifier?
     @State private var draggedRow: (id: PersistentIdentifier, height: CGFloat)?
     @State private var trashSelection: Set<PersistentIdentifier> = []
+    @State private var expandedMonths: Set<Date> = []
 
     private var isTrash: Bool { appState.sidebar == .smart(.trash) }
+    private var isUpcoming: Bool { appState.sidebar == .smart(.upcoming) }
 
     var body: some View {
+        @Bindable var state = appState
         // 구역은 화면을 그릴 때 한 번만 계산해 줄·키·메뉴가 같은 순서를 함께 쓴다.
-        let sections = TaskListSections.make(
-            selection: appState.sidebar, items: items, groups: groups, tags: tags,
-            rules: appState.rules, dueText: appState.dueText)
+        let tagID = state.selectedTagFilter?.id
+        let baseSections = isUpcoming ? [] : TaskListSections.make(
+            selection: state.sidebar, items: items, groups: groups, tags: tags,
+            rules: state.rules, dueText: state.dueText)
+        let baseAgenda = isUpcoming ? UpcomingAgenda(items: items, today: state.today, calendar: state.calendar) : nil
+        let agenda = tagID == nil ? baseAgenda : baseAgenda.map { _ in
+            UpcomingAgenda(items: TaskTagFilter.items(items, matching: tagID),
+                           today: state.today, calendar: state.calendar)
+        }
+        let tagCandidates = baseAgenda?.days.flatMap(\.items) ?? baseSections.flatMap(\.items)
+        let options = isTrash ? [] : TaskTagFilter.tags(in: tagCandidates, including: state.selectedTagFilter)
+        let days = agenda.map(visibleDays) ?? []
+        let sections = agenda == nil
+            ? baseSections.map { TaskListSection(id: $0.id, title: $0.title, items: TaskTagFilter.items($0.items, matching: tagID)) }
+            : days.map(agendaSection)
         let order = isTrash ? [] : TaskListSections.visibleOrder(sections)
         let editor = inlineEditor.flatMap {
             $0.isCurrent(selection: appState.selectedItemID, list: appState.sidebar, visibleOrder: order) ? $0 : nil
@@ -35,6 +50,11 @@ struct TaskListView: View {
         let trashed = isTrash ? sections.flatMap(\.items) : []
         VStack(alignment: .leading, spacing: 0) {
             header(trashCount: trashed.count)
+            if !options.isEmpty {
+                TaskTagFilterBar(tags: options, selectedTag: $state.selectedTagFilter)
+                    .padding(.horizontal, Metrics.s24)
+                    .padding(.bottom, Metrics.s12)
+            }
             if !trashed.isEmpty {
                 let selected = trashed.filter { trashSelection.contains($0.persistentModelID) }
                 Button(selected.isEmpty ? "선택한 할 일 복원" : "선택한 할 일 \(selected.count)개 복원") {
@@ -45,78 +65,8 @@ struct TaskListView: View {
                 .padding(.horizontal, Metrics.s32)
                 .padding(.bottom, Metrics.s8)
             }
-            // ScrollViewReader: 안쪽 뷰의 id로 scrollTo(id)를 부를 수 있게 해 준다.
-            ScrollViewReader { proxy in
-                ScrollView {
-                    if !trashed.isEmpty {
-                        trashCard(trashed)
-                            .padding(.horizontal, Metrics.s24)
-                            .padding(.bottom, Metrics.s16)
-                    } else if order.isEmpty {
-                        Text(isTrash ? "휴지통이 비어 있습니다" : "할 일이 없습니다")
-                            .font(Typography.sidebarItem)
-                            .foregroundStyle(Theme.subtle)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, Metrics.s32)
-                    } else {
-                        card(sections, order: order, editor: editor)
-                            .padding(.horizontal, Metrics.s24)
-                            .padding(.bottom, Metrics.s16)
-                    }
-                }
-                // 목록이 키 입력을 받을 수 있게 한다. 다른 곳의 글자 칸에 포커스가 있으면 키는 그쪽으로 간다.
-                // 알림이 떠 있는 동안 스크롤 끝에 여백을 둬 마지막 줄을 가리지 않게 한다.
-                .contentMargins(.bottom, appState.undoToast == nil ? 0 : Metrics.s32 + Metrics.s16, for: .scrollContent)
-                .contentMargins(.trailing, Metrics.s8, for: .scrollIndicators)
-                .animation(Motion.standard(reduceMotion: reduceMotion), value: appState.undoToast == nil)
-                .focusable()
-                .focused($isListFocused)
-                // 시스템 포커스 링은 그리지 않는다. 선택된 줄의 테두리가 그 역할을 한다.
-                .focusEffectDisabled()
-                // onKeyPress: 포커스가 이 뷰(또는 안쪽)에 있을 때만 불린다.
-                // .handled는 키를 여기서 소비, .ignored는 다른 곳(메뉴 단축키 등)으로 넘긴다.
-                // 목록 자체에 포커스가 있을 때만 처리해 카드 안의 입력칸과 버튼에 키가 전달되게 한다.
-                .onKeyPress(.downArrow) {
-                    guard isListFocused else { return .ignored }
-                    return moveSelection(to: KeyboardNavigation.next(after: appState.selectedItemID, in: order), proxy: proxy)
-                }
-                .onKeyPress(.upArrow) {
-                    guard isListFocused else { return .ignored }
-                    return moveSelection(to: KeyboardNavigation.previous(before: appState.selectedItemID, in: order), proxy: proxy)
-                }
-                // phases: .down — 누르고 있어도 반복 입력은 받지 않는다(여러 개가 한꺼번에 완료되지 않게).
-                // ↑↓는 반복을 허용해 누르고 있으면 계속 움직인다.
-                .onKeyPress(.space, phases: .down) { _ in
-                    guard isListFocused,
-                          !isTrash, let item = selectedItem(in: sections) else { return .ignored }
-                    toggleComplete(item, order: order)
-                    return .handled
-                }
-                // macOS의 Delete(⌫) 키는 KeyEquivalent.delete다. ⌘와 함께 눌렸을 때만 지운다.
-                .onKeyPress(.delete, phases: .down) { press in
-                    guard isListFocused,
-                          press.modifiers.contains(.command),
-                          !isTrash, let item = selectedItem(in: sections) else { return .ignored }
-                    delete(item, order: order)
-                    return .handled
-                }
-                .onKeyPress(.return, phases: .down) { press in
-                    guard isListFocused, press.modifiers.isEmpty, !appState.isSearchPresented,
-                          !isTrash, let item = selectedItem(in: sections), editor == nil else { return .ignored }
-                    openEditor(for: item.persistentModelID)
-                    return .handled
-                }
-                .onKeyPress(.escape, phases: .down) { _ in
-                    guard isListFocused, !appState.isSearchPresented, editor != nil else { return .ignored }
-                    closeEditor()
-                    return .handled
-                }
-                .onChange(of: editor, initial: true) { _, current in
-                    // 새 할 일이나 메뉴 명령은 화면 밖의 줄을 열 수도 있다.
-                    if let current, current.revealsRow { proxy.scrollTo(current.itemID, anchor: .top) }
-                }
-                .overlay(alignment: .bottom) { undoToast }
-            }
+            taskScroll(sections: sections, order: order, trashed: trashed, editor: editor,
+                       agenda: agenda, days: days, selectedDay: $state.upcomingDay)
             if !isTrash { ShortcutHintBar(completedToday: completedTodayCount) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -141,10 +91,14 @@ struct TaskListView: View {
         // onChange 안의 order는 새 목록으로 다시 그린 이번 body의 값이다.
         .onChange(of: appState.sidebar) {
             clearReorderPreview()
+            expandedMonths.removeAll()
             trashSelection.removeAll()
             let kept = KeyboardNavigation.selectionAfterListChange(appState.selectedItemID, in: order)
             if kept != appState.selectedItemID { appState.selectedItemID = kept }  // 바뀔 때만 써서 불필요한 다시 그리기를 막는다
         }
+        .onChange(of: appState.selectedTagFilter?.id) { pruneSelection(for: order) }
+        .onChange(of: appState.upcomingDay) { pruneSelection(for: order) }
+        .onChange(of: expandedMonths) { pruneSelection(for: order) }
         .onChange(of: editor?.itemID) { previous, current in
             if current == nil, let previous, previous == inlineEditor?.itemID {
                 closeEditor(returnFocus: false)
@@ -159,6 +113,165 @@ struct TaskListView: View {
         // initial: true — 처음 나타날 때도 한 번 맞춘다. 순서가 바뀔 때만(완료·날짜 변경·자정 등) 다시 쓴다.
         .onChange(of: order, initial: true) {
             appState.visibleOrder = order
+        }
+    }
+
+    private func taskScroll(sections: [TaskListSection], order: [PersistentIdentifier],
+                            trashed: [TodoItem], editor: InlineTaskEditor?, agenda: UpcomingAgenda?,
+                            days: [UpcomingAgenda.Day], selectedDay: Binding<Date?>) -> some View {
+        ScrollViewReader { proxy in
+            let scroll = ScrollView {
+                if !trashed.isEmpty {
+                    trashCard(trashed)
+                        .padding(.horizontal, Metrics.s24)
+                        .padding(.bottom, Metrics.s16)
+                } else if let agenda {
+                    upcomingContent(agenda, days: days, order: order, editor: editor,
+                                    selectedDay: selectedDay)
+                        .padding(.horizontal, Metrics.s24)
+                        .padding(.bottom, Metrics.s16)
+                } else if order.isEmpty {
+                    Text(isTrash ? "휴지통이 비어 있습니다" : "할 일이 없습니다")
+                        .font(Typography.sidebarItem)
+                        .foregroundStyle(Theme.subtle)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, Metrics.s32)
+                } else {
+                    card(sections, order: order, editor: editor)
+                        .padding(.horizontal, Metrics.s24)
+                        .padding(.bottom, Metrics.s16)
+                }
+            }
+            // 목록이 키 입력을 받을 수 있게 한다. 다른 곳의 글자 칸에 포커스가 있으면 키는 그쪽으로 간다.
+            // 알림이 떠 있는 동안 스크롤 끝에 여백을 둬 마지막 줄을 가리지 않게 한다.
+            .contentMargins(.bottom, appState.undoToast == nil ? 0 : Metrics.s32 + Metrics.s16, for: .scrollContent)
+            .contentMargins(.trailing, Metrics.s8, for: .scrollIndicators)
+            .animation(Motion.standard(reduceMotion: reduceMotion), value: appState.undoToast == nil)
+            .focusable()
+            .focused($isListFocused)
+            // 시스템 포커스 링은 그리지 않는다. 선택된 줄의 테두리가 그 역할을 한다.
+            .focusEffectDisabled()
+            scroll
+            // onKeyPress: 포커스가 이 뷰(또는 안쪽)에 있을 때만 불린다.
+            // .handled는 키를 여기서 소비, .ignored는 다른 곳(메뉴 단축키 등)으로 넘긴다.
+            // 목록 자체에 포커스가 있을 때만 처리해 카드 안의 입력칸과 버튼에 키가 전달되게 한다.
+            .onKeyPress(.downArrow) {
+                guard isListFocused else { return .ignored }
+                return moveSelection(to: KeyboardNavigation.next(after: appState.selectedItemID, in: order), proxy: proxy)
+            }
+            .onKeyPress(.upArrow) {
+                guard isListFocused else { return .ignored }
+                return moveSelection(to: KeyboardNavigation.previous(before: appState.selectedItemID, in: order), proxy: proxy)
+            }
+            // phases: .down — 누르고 있어도 반복 입력은 받지 않는다(여러 개가 한꺼번에 완료되지 않게).
+            // ↑↓는 반복을 허용해 누르고 있으면 계속 움직인다.
+            .onKeyPress(.space, phases: .down) { _ in
+                guard isListFocused,
+                      !isTrash, let item = selectedItem(in: sections) else { return .ignored }
+                toggleComplete(item, order: order)
+                return .handled
+            }
+            // macOS의 Delete(⌫) 키는 KeyEquivalent.delete다. ⌘와 함께 눌렸을 때만 지운다.
+            .onKeyPress(.delete, phases: .down) { press in
+                guard isListFocused,
+                      press.modifiers.contains(.command),
+                      !isTrash, let item = selectedItem(in: sections) else { return .ignored }
+                delete(item, order: order)
+                return .handled
+            }
+            .onKeyPress(.return, phases: .down) { press in
+                guard isListFocused, press.modifiers.isEmpty, !appState.isSearchPresented,
+                      !isTrash, let item = selectedItem(in: sections), editor == nil else { return .ignored }
+                openEditor(for: item.persistentModelID)
+                return .handled
+            }
+            .onKeyPress(.escape, phases: .down) { _ in
+                guard isListFocused, !appState.isSearchPresented, editor != nil else { return .ignored }
+                closeEditor()
+                return .handled
+            }
+            .onChange(of: editor, initial: true) { _, current in
+                // 새 할 일이나 메뉴 명령은 화면 밖의 줄을 열 수도 있다.
+                if let current, current.revealsRow { proxy.scrollTo(RowAnchor.item(current.itemID), anchor: .top) }
+            }
+            .onChange(of: appState.selectedItemID) { _, id in
+                if let id, order.contains(id) {
+                    proxy.scrollTo(RowAnchor.item(id))
+                }
+            }
+            .overlay(alignment: .bottom) { undoToast }
+        }
+    }
+
+    private enum RowAnchor: Hashable {
+        case item(PersistentIdentifier)
+        case occurrence(PersistentIdentifier, Date)
+    }
+
+    private func pruneSelection(for order: [PersistentIdentifier]) {
+        clearReorderPreview()
+        if let selected = appState.selectedItemID, !order.contains(selected) {
+            appState.selectedItemID = nil
+        }
+    }
+
+    private func visibleDays(_ agenda: UpcomingAgenda) -> [UpcomingAgenda.Day] {
+        if let day = appState.upcomingDay {
+            return agenda.day(on: day).map { [$0] } ?? []
+        }
+        return agenda.nearDays + agenda.futureMonths
+            .filter { expandedMonths.contains($0.date) }
+            .flatMap(\.days)
+    }
+
+    private func agendaSection(_ day: UpcomingAgenda.Day) -> TaskListSection {
+        TaskListSection(id: "\(day.id.timeIntervalSince1970)",
+                        title: appState.dueText.detailWhen(day.date), items: day.items)
+    }
+
+    private func upcomingContent(_ agenda: UpcomingAgenda, days: [UpcomingAgenda.Day],
+                                 order: [PersistentIdentifier], editor: InlineTaskEditor?,
+                                 selectedDay: Binding<Date?>) -> some View {
+        let primaryDays = Dictionary(days.flatMap { day in
+            day.items.map { ($0.persistentModelID, day.date) }
+        }, uniquingKeysWith: { first, _ in first })
+        return LazyVStack(alignment: .leading, spacing: Metrics.s12) {
+            UpcomingCalendarView(today: appState.today, calendar: appState.calendar,
+                                 countsByDay: agenda.countsByDay, selectedDay: selectedDay)
+            if appState.upcomingDay != nil {
+                ForEach(days) { day in
+                    card([agendaSection(day)], order: order, editor: editor,
+                         agendaDay: day, primaryDays: primaryDays)
+                }
+            } else {
+                ForEach(agenda.nearDays) { day in
+                    card([agendaSection(day)], order: order, editor: editor,
+                         agendaDay: day, primaryDays: primaryDays)
+                }
+                ForEach(agenda.futureMonths) { month in
+                    UpcomingMonthDisclosure(month: month, calendar: appState.calendar,
+                                            isExpanded: Binding(
+                                                get: { expandedMonths.contains(month.date) },
+                                                set: { expanded in
+                                                    if expanded { expandedMonths.insert(month.date) }
+                                                    else { expandedMonths.remove(month.date) }
+                                                }
+                                            ))
+                    if expandedMonths.contains(month.date) {
+                        ForEach(month.days) { day in
+                            card([agendaSection(day)], order: order, editor: editor,
+                                 agendaDay: day, primaryDays: primaryDays)
+                        }
+                    }
+                }
+            }
+            if appState.upcomingDay == nil ? agenda.days.isEmpty : days.isEmpty {
+                Text(appState.upcomingDay == nil ? "다가오는 일정이 없습니다" : "이 날에는 일정이 없습니다")
+                    .font(Typography.sidebarItem)
+                    .foregroundStyle(Theme.subtle)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Metrics.s16)
+            }
         }
     }
 
@@ -265,7 +378,9 @@ struct TaskListView: View {
         .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
     }
 
-    private func card(_ sections: [TaskListSection], order: [PersistentIdentifier], editor: InlineTaskEditor?) -> some View {
+    private func card(_ sections: [TaskListSection], order: [PersistentIdentifier], editor: InlineTaskEditor?,
+                      agendaDay: UpcomingAgenda.Day? = nil,
+                      primaryDays: [PersistentIdentifier: Date] = [:]) -> some View {
         let visible = sections.filter { !$0.items.isEmpty }
         // 카드 맨 위에 그려지는 줄 (첫 구역에 제목이 있으면 제목이 맨 위라 없음)과 맨 아래 줄
         let topID = visible.first?.title == nil ? visible.first?.items.first?.persistentModelID : nil
@@ -273,8 +388,16 @@ struct TaskListView: View {
         // 선택 줄 바로 위·아래 구분선은 숨긴다 (라벤더 테두리에 회색 선이 붙어 겹선이 되지 않게).
         // 구분선은 "줄 뒤"에 그리므로 선택 줄 자신과 바로 위 줄의 구분선이 대상이다.
         let selection = appState.sidebar
-        let canReorder = TaskReorder.supports(selection)
-        let selectedID = appState.selectedItemID
+        let agendaReorders = agendaDay.map { day in
+            day.items.allSatisfy { item in
+                appState.rules.reorderScope(for: item, in: selection) == .upcoming(day.date, pinned: item.isPinned)
+                    && primaryDays[item.persistentModelID] == day.date
+            }
+        } ?? true
+        let canReorder = TaskReorder.supports(selection) && appState.selectedTagFilter == nil && agendaReorders
+        let selectedID: PersistentIdentifier? = appState.selectedItemID.flatMap { id in
+            agendaDay == nil || primaryDays[id] == agendaDay?.date ? id : nil
+        }
         let aboveSelectedID = Self.rowAbove(selectedID, in: visible)
         // LazyVStack: 화면에 보이는 줄만 만든다 (할 일이 많아도 빠르게)
         return LazyVStack(alignment: .leading, spacing: 0) {
@@ -292,7 +415,13 @@ struct TaskListView: View {
                 let rowHeight = draggedRow?.height ?? 0
                 ForEach(Array(section.items.enumerated()), id: \.element.persistentModelID) { index, item in
                     let id = item.persistentModelID
-                    let rowEditor = editor?.itemID == id ? editor : nil
+                    let secondaryDate = agendaDay.flatMap { primaryDays[id] == $0.date ? nil : $0.date }
+                    let anchor = secondaryDate.map { RowAnchor.occurrence(id, $0) } ?? .item(id)
+                    let rowEditor = secondaryDate == nil && editor?.itemID == id ? editor : nil
+                    let agendaEntry = agendaDay?.entries[index]
+                    let agendaLabel = agendaEntry.map { entry in
+                        entry.isScheduled && entry.isDeadline ? "실행 · 마감" : entry.isDeadline ? "마감" : "실행"
+                    }
                     let canDrag = canReorder && rowEditor == nil
                     let targetPlacement = insertion?.targetID == id ? insertion?.placement : nil
                     let shift = CGFloat(preview?.shift(for: index) ?? 0) * rowHeight
@@ -316,11 +445,16 @@ struct TaskListView: View {
                                     }
                                 } : nil,
                                 editor: rowEditor,
+                                agendaLabel: agendaLabel,
                                 onSelect: {
+                                    if let secondaryDate { appState.upcomingDay = secondaryDate }
                                     appState.selectedItemID = id
                                     appState.requestListFocus()
                                 },
-                                onExpand: { openEditor(for: id) },
+                                onExpand: {
+                                    if let secondaryDate { appState.upcomingDay = secondaryDate }
+                                    openEditor(for: id, revealsRow: secondaryDate != nil)
+                                },
                                 onCollapse: { closeEditor() })
                         .modifier(TaskRowDropTarget(
                             enabled: canReorder, targetID: id, insertion: $insertion,
@@ -351,7 +485,7 @@ struct TaskListView: View {
                         .onDisappear {
                             reorderFrames[id] = nil
                         }
-                        .id(id)
+                        .id(anchor)
                         .contextMenu {
                             if rowEditor == nil {
                                 rowMenu(item, order: order, siblings: canReorder ? section.items : nil)
@@ -574,7 +708,7 @@ struct TaskListView: View {
         guard let id else { return .ignored }
         appState.selectedItemID = id
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-            proxy.scrollTo(id)  // anchor 없이: 이미 보이면 그대로, 안 보이면 최소한만 스크롤
+            proxy.scrollTo(RowAnchor.item(id))  // anchor 없이: 이미 보이면 그대로, 안 보이면 최소한만 스크롤
         }
         return .handled
     }

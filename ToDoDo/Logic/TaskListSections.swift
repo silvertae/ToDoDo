@@ -42,6 +42,7 @@ enum TaskListSections {
 
     /// 구역 순서대로 펼친 화면상의 줄 ID들
     static func visibleOrder(_ sections: [TaskListSection]) -> [PersistentIdentifier] {
-        sections.flatMap { $0.items.map(\.persistentModelID) }
+        var seen: Set<PersistentIdentifier> = []
+        return sections.flatMap(\.items).map(\.persistentModelID).filter { seen.insert($0).inserted }
     }
 }

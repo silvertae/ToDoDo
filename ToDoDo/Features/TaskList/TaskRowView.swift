@@ -17,6 +17,7 @@ struct TaskRowView: View {
     var reorderOpacity = 1.0
     var onReorderDrag: ((CGFloat?) -> Void)?
     var editor: InlineTaskEditor? = nil
+    var agendaLabel: String? = nil
     var onSelect: () -> Void = {}
     var onExpand: () -> Void = {}
     var onCollapse: () -> Void = {}
@@ -79,6 +80,11 @@ struct TaskRowView: View {
                 metaLine
             }
             Spacer(minLength: Metrics.s8)
+            if let agendaLabel {
+                Text(agendaLabel)
+                    .font(Typography.caption)
+                    .foregroundStyle(Theme.muted)
+            }
             if item.isPinned {
                 Image(systemName: "pin.fill")
                     .font(Typography.caption)
