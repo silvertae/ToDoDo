@@ -515,6 +515,7 @@ struct TaskListView: View {
     private func toastMessage(_ toast: AppState.UndoToast) -> String {
         switch toast {
         case .completed: return "완료함"
+        case .checklist(_, let checked): return checked ? "하위 할 일 완료함" : "하위 할 일 완료 해제함"
         case .deleted: return "휴지통으로 이동함"
         case .saveFailed: return "저장하지 못했습니다"
         }

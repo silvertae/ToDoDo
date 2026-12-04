@@ -133,6 +133,7 @@ private struct SubtaskRow: View {
     @Binding var isEditing: Bool
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = ""
     @State private var isHovering = false
@@ -185,9 +186,8 @@ private struct SubtaskRow: View {
     private var checkButton: some View {
         Button {
             withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-                subtask.isDone.toggle()
+                appState.toggleChecklist(subtask, in: modelContext)
             }
-            save()
         } label: {
             ZStack {
                 if subtask.isDone {

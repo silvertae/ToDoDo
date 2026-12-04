@@ -56,6 +56,7 @@ final class AppState {
     var calendar: Calendar = .current
     /// 저장 동작. 테스트가 실패하는 동작으로 바꿔 끼운다.
     var commit: Persistence.Commit = Persistence.commit
+    @ObservationIgnored weak var undoManager: UndoManager?
 
     init(today: Date = Date()) {
         self.today = today
@@ -72,6 +73,7 @@ final class AppState {
     /// enum의 case에 값을 붙일 수 있다(연관값). JS의 { type: "completed", itemID, stamp } 같은 꼴.
     enum UndoToast: Equatable {
         case completed(itemID: PersistentIdentifier, stamp: Date)
+        case checklist(id: PersistentIdentifier, checked: Bool)
         case deleted(itemID: PersistentIdentifier)
         /// "저장하지 못했습니다" (되돌리기 버튼 없음)
         case saveFailed
@@ -178,12 +180,16 @@ final class AppState {
     /// 완료하든 완료 취소하든(Logbook) 그 줄은 목록에서 빠지므로, 선택돼 있었으면 옆 줄로 옮긴다.
     func toggleComplete(_ item: TodoItem, order: [PersistentIdentifier], in context: ModelContext) {
         let id = item.persistentModelID
+        let previous = item.completedAt
         if selectedItemID == id {
             selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
         }
         let stamp = ItemActions.toggleComplete(item, now: Date())
-        // 저장이 실패하면 "완료함 · 되돌리기"는 띄우지 않는다(실패 토스트는 RootView가 띄운다).
-        guard save(context) else { return }
+        guard save(context) else {
+            item.completedAt = previous
+            return
+        }
+        registerUndo(.completion(id, expected: stamp, restore: previous), in: context)
         if let stamp {
             undoToast = .completed(itemID: id, stamp: stamp)
             undoToastSerial &+= 1
@@ -191,6 +197,68 @@ final class AppState {
             // 완료를 취소했으면 이전 완료 알림은 더 이상 맞지 않으므로 닫는다.
             undoToast = nil
         }
+    }
+
+    func toggleChecklist(_ subtask: Subtask, in context: ModelContext) {
+        let previous = subtask.isDone
+        subtask.isDone = !previous
+        guard save(context) else {
+            subtask.isDone = previous
+            return
+        }
+        let id = subtask.persistentModelID
+        registerUndo(.checklist(id, expected: !previous, restore: previous), in: context)
+        undoToast = .checklist(id: id, checked: !previous)
+        undoToastSerial &+= 1
+    }
+
+    private enum CompletionUndo {
+        case completion(PersistentIdentifier, expected: Date?, restore: Date?)
+        case checklist(PersistentIdentifier, expected: Bool, restore: Bool)
+    }
+
+    private func registerUndo(_ change: CompletionUndo, in context: ModelContext) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { state in
+            MainActor.assumeIsolated {
+                state.applyUndo(change, in: context)
+            }
+        }
+        switch change {
+        case .completion: undoManager.setActionName("할 일 완료 상태 변경")
+        case .checklist: undoManager.setActionName("체크리스트 변경")
+        }
+    }
+
+    private func applyUndo(_ change: CompletionUndo, in context: ModelContext) {
+        switch change {
+        case .completion(let id, let expected, let restore):
+            guard let item = findItem(id, in: context), item.deletedAt == nil,
+                  item.completedAt == expected else { return }
+            item.completedAt = restore
+            guard save(context) else {
+                item.completedAt = expected
+                return
+            }
+            if restore == nil {
+                selectedItemID = id
+            } else if selectedItemID == id {
+                selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: visibleOrder)
+            }
+            registerUndo(.completion(id, expected: restore, restore: expected), in: context)
+        case .checklist(let id, let expected, let restore):
+            let descriptor = FetchDescriptor<Subtask>(predicate: #Predicate { $0.persistentModelID == id })
+            guard let subtask = try? context.fetch(descriptor).first,
+                  let parent = subtask.item, parent.deletedAt == nil,
+                  subtask.isDone == expected else { return }
+            subtask.isDone = restore
+            guard save(context) else {
+                subtask.isDone = expected
+                return
+            }
+            registerUndo(.checklist(id, expected: restore, restore: expected), in: context)
+        }
+        undoToast = nil
     }
 
     func delete(_ item: TodoItem, order: [PersistentIdentifier], in context: ModelContext) {
@@ -216,16 +284,20 @@ final class AppState {
         if case .deleted = undoToast { undoToast = nil }
     }
 
-    /// 마지막 완료·삭제를 되돌리고 알림을 닫는다.
+    /// 토스트가 가리키는 작업을 되돌린다. 앱의 완료 기록은 편집 메뉴와 공유한다.
     func undo(in context: ModelContext) {
-        // switch로 enum의 연관값을 꺼낸다 (case .completed(let a, let b)).
         switch undoToast {
         case .completed(let itemID, let stamp):
-            if let item = findItem(itemID, in: context) {
-                ItemActions.undoComplete(item, stamp: stamp)
-                save(context)
-                // 실제로 되돌려졌을 때만 그 할 일을 다시 선택한다 (삭제 되돌리기와 같게).
-                if item.completedAt == nil { selectedItemID = itemID }
+            if let undoManager, undoManager.canUndo {
+                undoManager.undo()
+            } else {
+                applyUndo(.completion(itemID, expected: stamp, restore: nil), in: context)
+            }
+        case .checklist(let id, let checked):
+            if let undoManager, undoManager.canUndo {
+                undoManager.undo()
+            } else {
+                applyUndo(.checklist(id, expected: checked, restore: !checked), in: context)
             }
         case .deleted(let itemID):
             if let item = findItem(itemID, in: context),
