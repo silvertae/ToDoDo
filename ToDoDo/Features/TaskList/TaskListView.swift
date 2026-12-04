@@ -14,20 +14,28 @@ struct TaskListView: View {
 
     /// 목록이 키보드 포커스를 가졌는지. @FocusState: 포커스를 읽고 바꿀 수 있는 상태.
     @FocusState private var isListFocused: Bool
+    @State private var confirmsEmptyTrash = false
+
+    private var isTrash: Bool { appState.sidebar == .smart(.trash) }
 
     var body: some View {
         // 구역은 화면을 그릴 때 한 번만 계산해 줄·키·메뉴가 같은 순서를 함께 쓴다.
         let sections = TaskListSections.make(
             selection: appState.sidebar, items: items, groups: groups, tags: tags,
             rules: appState.rules, dueText: appState.dueText)
-        let order = TaskListSections.visibleOrder(sections)
+        let order = isTrash ? [] : TaskListSections.visibleOrder(sections)
+        let trashed = isTrash ? sections.flatMap(\.items) : []
         VStack(alignment: .leading, spacing: 0) {
-            header
+            header(trashCount: trashed.count)
             // ScrollViewReader: 안쪽 뷰의 id로 scrollTo(id)를 부를 수 있게 해 준다.
             ScrollViewReader { proxy in
                 ScrollView {
-                    if order.isEmpty {
-                        Text("할 일이 없습니다")
+                    if !trashed.isEmpty {
+                        trashCard(trashed)
+                            .padding(.horizontal, Metrics.s24)
+                            .padding(.bottom, Metrics.s16)
+                    } else if order.isEmpty {
+                        Text(isTrash ? "휴지통이 비어 있습니다" : "할 일이 없습니다")
                             .font(Typography.sidebarItem)
                             .foregroundStyle(Theme.subtle)
                             .frame(maxWidth: .infinity)
@@ -62,7 +70,7 @@ struct TaskListView: View {
                 // ↑↓는 반복을 허용해 누르고 있으면 계속 움직인다.
                 .onKeyPress(.space, phases: .down) { _ in
                     guard !appState.isEditingListTitle,
-                          let item = selectedItem(in: sections) else { return .ignored }
+                          !isTrash, let item = selectedItem(in: sections) else { return .ignored }
                     toggleComplete(item, order: order)
                     return .handled
                 }
@@ -70,16 +78,25 @@ struct TaskListView: View {
                 .onKeyPress(.delete, phases: .down) { press in
                     guard !appState.isEditingListTitle,
                           press.modifiers.contains(.command),
-                          let item = selectedItem(in: sections) else { return .ignored }
+                          !isTrash, let item = selectedItem(in: sections) else { return .ignored }
                     delete(item, order: order)
                     return .handled
                 }
                 .overlay(alignment: .bottom) { undoToast }
             }
-            ShortcutHintBar(completedToday: completedTodayCount)
+            if !isTrash { ShortcutHintBar(completedToday: completedTodayCount) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .confirmationDialog("휴지통을 비울까요?", isPresented: $confirmsEmptyTrash, titleVisibility: .visible) {
+            Button("휴지통 비우기", role: .destructive) {
+                guard isTrash else { return }
+                appState.emptyTrash(in: modelContext)
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("휴지통의 할 일과 하위 할 일이 영구 삭제됩니다. 삭제 후에는 복원할 수 없습니다.")
+        }
         // 다른 화면(사이드바·상세 등)이 목록 포커스를 요청하면 가져온다.
         .onChange(of: appState.listFocusRequest) {
             isListFocused = isVisible
@@ -101,7 +118,7 @@ struct TaskListView: View {
 
     // MARK: - 머리글
 
-    private var header: some View {
+    private func header(trashCount: Int) -> some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: Metrics.s4) {
                 Text(dateText)
@@ -115,17 +132,22 @@ struct TaskListView: View {
                     .lineLimit(1)
             }
             Spacer()
-            Button(action: onAddItem ?? addItem) {
-                HStack(spacing: Metrics.s4) {
-                    Text("새 할 일").font(Typography.taskTitle.weight(.medium))
-                    Text("⌘N").font(Typography.mono).opacity(0.8)
+            if isTrash {
+                Button("휴지통 비우기", role: .destructive) { confirmsEmptyTrash = true }
+                    .disabled(trashCount == 0)
+            } else {
+                Button(action: onAddItem ?? addItem) {
+                    HStack(spacing: Metrics.s4) {
+                        Text("새 할 일").font(Typography.taskTitle.weight(.medium))
+                        Text("⌘N").font(Typography.mono).opacity(0.8)
+                    }
+                    .foregroundStyle(Theme.onAccent)
+                    .padding(.horizontal, Metrics.s12)
+                    .padding(.vertical, Metrics.s8)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
                 }
-                .foregroundStyle(Theme.onAccent)
-                .padding(.horizontal, Metrics.s12)
-                .padding(.vertical, Metrics.s8)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, Metrics.s32)
         .padding(.top, Metrics.s32)
@@ -156,6 +178,36 @@ struct TaskListView: View {
     }
 
     // MARK: - 카드
+
+    private func trashCard(_ items: [TodoItem]) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(items) { item in
+                HStack(spacing: Metrics.s12) {
+                    VStack(alignment: .leading, spacing: Metrics.s4) {
+                        Text(item.displayTitle)
+                            .font(Typography.taskTitle)
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                        if let deletedAt = item.deletedAt {
+                            Text("삭제일 " + deletedAt.formatted(date: .abbreviated, time: .omitted))
+                                .font(Typography.caption)
+                                .foregroundStyle(Theme.subtle)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Button("복원") { appState.restore(item, in: modelContext) }
+                        .accessibilityLabel("\(item.displayTitle) 복원")
+                }
+                .padding(.horizontal, Metrics.s16)
+                .padding(.vertical, Metrics.s12)
+                if item.persistentModelID != items.last?.persistentModelID {
+                    Divider()
+                }
+            }
+        }
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Metrics.radiusCard))
+        .overlay(RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line))
+    }
 
     private func card(_ sections: [TaskListSection], order: [PersistentIdentifier]) -> some View {
         let visible = sections.filter { !$0.items.isEmpty }
@@ -241,7 +293,7 @@ struct TaskListView: View {
             }
         }
         Divider()
-        Button("삭제") {
+        Button("휴지통으로 이동") {
             delete(item, order: order)
         }
     }
@@ -256,7 +308,7 @@ struct TaskListView: View {
                 // 저장 실패 알림에는 되돌리기 버튼이 없다(onUndo: nil)
                 UndoToastView(message: toastMessage(toast), onUndo: toast == .saveFailed ? nil : {
                     withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-                        appState.undo(groups: groups, in: modelContext)
+                        appState.undo(in: modelContext)
                     }
                 })
                 // 번호가 바뀌면 다른 뷰로 본다 → 같은 내용이 연달아 떠도 새로 등장하고 타이머도 새로 시작한다.
@@ -281,7 +333,7 @@ struct TaskListView: View {
     private func toastMessage(_ toast: AppState.UndoToast) -> String {
         switch toast {
         case .completed: return "완료함"
-        case .deleted: return "삭제함"
+        case .deleted: return "휴지통으로 이동함"
         case .saveFailed: return "저장하지 못했습니다"
         }
     }
@@ -315,13 +367,13 @@ struct TaskListView: View {
 
     private func delete(_ item: TodoItem, order: [PersistentIdentifier]) {
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-            appState.delete(item, order: order, groups: groups, in: modelContext)
+            appState.delete(item, order: order, in: modelContext)
         }
     }
 
     private var completedTodayCount: Int {
         items.filter { item in
-            guard let done = item.completedAt else { return false }
+            guard item.deletedAt == nil, let done = item.completedAt else { return false }
             return appState.calendar.isDate(done, inSameDayAs: appState.today)
         }.count
     }

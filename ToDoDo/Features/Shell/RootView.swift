@@ -86,7 +86,7 @@ struct RootView: View {
     /// model(for:)는 지워진 객체도 돌려줄 수 있어 fetch로 찾는다 (#Predicate: 조건을 코드로 쓰는 매크로).
     private func selectedItem() -> TodoItem? {
         guard let id = appState.selectedItemID, appState.isSelectionVisible else { return nil }
-        var descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == id })
+        var descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == id && $0.deletedAt == nil })
         descriptor.fetchLimit = 1
         return (try? modelContext.fetch(descriptor))?.first
     }

@@ -1,158 +1,78 @@
-import Testing
 import Foundation
 import SwiftData
+import Testing
 @testable import ToDoDo
 
 @MainActor
 struct ItemDeletionTests {
-    @Test func 삭제_후_되살리면_모든_값이_같다() throws {
+    @Test func 휴지통으로_옮겼다가_같은_할_일을_복원한다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext
+        let item = TodoItem()
         let group = TodoGroup()
-        group.name = "일"
-        context.insert(group)
-        let item = TodoItem()
+        let tag = TodoTag()
+        let subtask = Subtask()
         context.insert(item)
-        item.title = "보고서"
-        item.notes = "메모"
-        item.whenDate = day(2026, 12, 3, hour: 0)
-        item.deadline = day(2026, 12, 5, hour: 0)
-        item.priorityRaw = 2
-        item.isPinned = true
-        item.createdAt = day(2026, 11, 30)
-        item.completedAt = day(2026, 12, 2, hour: 15)
+        item.title = "복원 확인"
         item.group = group
-        TagEditing.addTag(named: "배포", to: item, existing: [], in: context)
-        TagEditing.addTag(named: "UI", to: item, existing: try context.fetch(FetchDescriptor<TodoTag>()), in: context)
-        for (i, title) in ["하나", "둘", "셋"].enumerated() {
-            let sub = SubtaskEditing.add(title: title, to: item, in: context)
-            sub?.isDone = (i == 1)
-        }
+        item.tags = [tag]
+        item.subtasks = [subtask]
+        item.completedAt = Date()
         try context.save()
-        let tagNamesBefore = item.sortedTags.map(\.name)
+        let id = item.persistentModelID
 
-        let snapshot = try #require(ItemDeletion.delete(item, in: context))
-        #expect(try context.fetch(FetchDescriptor<TodoItem>()).isEmpty)
-        #expect(try context.fetch(FetchDescriptor<Subtask>()).isEmpty)
-
-        let restored = ItemDeletion.restore(snapshot, groups: [group], in: context)
-        #expect(restored.title == "보고서")
-        #expect(restored.notes == "메모")
-        #expect(restored.whenDate == day(2026, 12, 3, hour: 0))
-        #expect(restored.deadline == day(2026, 12, 5, hour: 0))
-        #expect(restored.priorityRaw == 2)
-        #expect(restored.isPinned)
-        #expect(restored.createdAt == day(2026, 11, 30))
-        #expect(restored.completedAt == day(2026, 12, 2, hour: 15))
-        #expect(restored.group?.persistentModelID == group.persistentModelID)
-        #expect(restored.sortedTags.map(\.name) == tagNamesBefore)
-        #expect(restored.sortedTags.count == 2)
-        #expect(restored.sortedSubtasks.map(\.title) == ["하나", "둘", "셋"])
-        #expect(restored.sortedSubtasks.map(\.isDone) == [false, true, false])
-        #expect(restored.sortedSubtasks.map(\.order) == [0, 1, 2])
-        #expect(!context.hasChanges)  // 저장까지 했다
+        #expect(ItemDeletion.moveToTrash(item, in: context))
+        let rules = ListRules(today: .now, calendar: testCalendar)
+        #expect(rules.items(for: .trash, from: [item]) == [item])
+        #expect(rules.items(for: .logbook, from: [item]).isEmpty)
+        #expect(SearchMatcher.items(matching: "복원", in: [item]).isEmpty)
+        #expect(ItemDeletion.restore(item, in: context))
+        #expect(item.persistentModelID == id)
+        #expect(item.group === group)
+        #expect(item.tags == [tag])
+        #expect(item.subtasks == [subtask])
+        #expect(rules.items(for: .logbook, from: [item]) == [item])
     }
 
-    @Test func 그룹이_지워졌으면_미분류로_되살림() throws {
+    @Test func 비우면_휴지통_항목과_그_항목만_쓰던_태그를_제거한다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext
-        let group = TodoGroup()
-        context.insert(group)
-        let item = TodoItem()
-        context.insert(item)
-        item.group = group
+        let active = TodoItem()
+        let trashed = TodoItem()
+        let shared = TodoTag()
+        let orphan = TodoTag()
+        let subtask = Subtask()
+        context.insert(active)
+        context.insert(trashed)
+        active.tags = [shared]
+        trashed.tags = [shared, orphan]
+        trashed.subtasks = [subtask]
         try context.save()
-        let snapshot = try #require(ItemDeletion.delete(item, in: context))
-        GroupEditing.delete(group, in: context)
-        try context.save()
-        let restored = ItemDeletion.restore(snapshot, groups: [], in: context)
-        #expect(restored.group == nil)
+
+        #expect(ItemDeletion.moveToTrash(trashed, in: context))
+        #expect(try context.fetchCount(FetchDescriptor<TodoItem>()) == 2)
+        #expect(ItemDeletion.emptyTrash(in: context))
+        #expect(try context.fetch(FetchDescriptor<TodoItem>()) == [active])
+        #expect(try context.fetch(FetchDescriptor<TodoTag>()) == [shared])
+        #expect(try context.fetchCount(FetchDescriptor<Subtask>()) == 0)
     }
 
-    @Test func 혼자_쓰던_태그는_삭제_후_되살리면_다시_생김() throws {
-        let container = try AppSchema.makeContainer(inMemory: true)
-        let context = container.mainContext
-        let item = TodoItem()
-        context.insert(item)
-        TagEditing.addTag(named: "배포", to: item, existing: [], in: context)
-        try context.save()
-        #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 1)
-        let snapshot = try #require(ItemDeletion.delete(item, in: context))
-        #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 0)
-        let restored = ItemDeletion.restore(snapshot, groups: [], in: context)
-        let tags = try context.fetch(FetchDescriptor<TodoTag>())
-        #expect(tags.count == 1)
-        #expect(tags.first?.name == "배포")
-        #expect(restored.sortedTags.map(\.name) == ["배포"])
-    }
-
-    @Test func 다른_할_일도_쓰는_태그는_남는다() throws {
-        let container = try AppSchema.makeContainer(inMemory: true)
-        let context = container.mainContext
-        let item = TodoItem()
-        let other = TodoItem()
-        context.insert(item)
-        context.insert(other)
-        let tag = try #require(TagEditing.addTag(named: "배포", to: item, existing: [], in: context))
-        TagEditing.addTag(named: "배포", to: other, existing: [tag], in: context)
-        try context.save()
-        let snapshot = try #require(ItemDeletion.delete(item, in: context))
-        #expect(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name) == ["배포"])
-        #expect(other.sortedTags.map(\.name) == ["배포"])
-        // 되살려도 남아 있던 태그를 다시 쓰고, 새로 만들지 않는다.
-        let restored = ItemDeletion.restore(snapshot, groups: [], in: context)
-        #expect(try context.fetch(FetchDescriptor<TodoTag>()).count == 1)
-        #expect(restored.tags?.first === tag)
-    }
-
-    @Test func 저장이_실패하면_nil() throws {
+    @Test func 저장_실패_후_자동_저장이_삭제를_확정하지_않는다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext
         let item = TodoItem()
         context.insert(item)
         try context.save()
-        #expect(ItemDeletion.delete(item, in: context, commit: failingCommit) == nil)
-    }
 
-    /// A·B가 "배포"를 같이 쓰고 A만 "UI"를 쓰는 준비
-    private func makeSharedTags(in context: ModelContext) throws -> (a: TodoItem, b: TodoItem) {
-        let a = TodoItem()
-        let b = TodoItem()
-        context.insert(a)
-        context.insert(b)
-        try TagEditing.addTags(from: "배포, UI", to: a, in: context)
-        try TagEditing.addTags(from: "배포", to: b, in: context)
+        #expect(!ItemDeletion.moveToTrash(item, in: context, commit: failingCommit))
+        #expect(item.deletedAt == nil)
+        #expect(ItemDeletion.moveToTrash(item, in: context))
+        #expect(!ItemDeletion.restore(item, in: context, commit: failingCommit))
+        #expect(item.deletedAt != nil)
+        #expect(!ItemDeletion.emptyTrash(in: context, commit: failingCommit))
         try context.save()
-        return (a, b)
-    }
-
-    @Test func 조회가_실패하면_태그_정리를_건너뛴다() throws {
-        let container = try AppSchema.makeContainer(inMemory: true)
-        let context = container.mainContext
-        let (a, b) = try makeSharedTags(in: context)
-        ItemDeletion.delete(a, in: context, fetchItems: { _ in throw TestSaveError() })
-        #expect(try context.fetch(FetchDescriptor<TodoItem>()).count == 1)
-        #expect(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name).sorted() == ["UI", "배포"])
-        #expect(b.sortedTags.map(\.name) == ["배포"])
-    }
-
-    @Test func 조회가_성공하면_혼자_쓰던_태그만_지운다() throws {
-        let container = try AppSchema.makeContainer(inMemory: true)
-        let context = container.mainContext
-        let (a, b) = try makeSharedTags(in: context)
-        ItemDeletion.delete(a, in: context)
-        #expect(try context.fetch(FetchDescriptor<TodoTag>()).map(\.name) == ["배포"])
-        #expect(b.sortedTags.map(\.name) == ["배포"])
-    }
-
-    @Test func 되살릴_때_태그_조회가_실패하면_태그를_만들지_않는다() throws {
-        let container = try AppSchema.makeContainer(inMemory: true)
-        let context = container.mainContext
-        let (a, _) = try makeSharedTags(in: context)
-        let snapshot = try #require(ItemDeletion.delete(a, in: context))
-        #expect(snapshot.tagNames.contains("배포"))
-        ItemDeletion.restore(snapshot, groups: [], in: context, fetchTags: { _ in throw TestSaveError() })
-        let deployTags = try context.fetch(FetchDescriptor<TodoTag>()).filter { $0.name == "배포" }
-        #expect(deployTags.count == 1)
+        let persisted = try ModelContext(container).fetch(FetchDescriptor<TodoItem>())
+        #expect(persisted.count == 1)
+        #expect(persisted.first?.deletedAt != nil)
     }
 }

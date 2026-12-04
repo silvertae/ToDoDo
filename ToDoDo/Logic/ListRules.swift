@@ -10,7 +10,7 @@ struct ListRules {
 
     /// 미완료 && (When의 날 ≤ 오늘 || 마감의 날 ≤ 오늘)
     func isInToday(_ item: TodoItem) -> Bool {
-        guard !item.isCompleted else { return false }
+        guard item.deletedAt == nil, !item.isCompleted else { return false }
         return [item.whenDate, item.deadline].contains { date in
             guard let date else { return false }
             return calendar.startOfDay(for: date) <= startOfToday
@@ -19,7 +19,7 @@ struct ListRules {
 
     /// 미완료 && 오늘 목록이 아님 && 오늘 이후의 When/마감이 있음
     func isUpcoming(_ item: TodoItem) -> Bool {
-        !item.isCompleted && !isInToday(item) && upcomingDay(item) != nil
+        item.deletedAt == nil && !item.isCompleted && !isInToday(item) && upcomingDay(item) != nil
     }
 
     /// 오늘 이후인 When·마감 중 이른 날의 startOfDay
@@ -37,10 +37,13 @@ struct ListRules {
         case .upcoming:
             return upcomingSections(from: all).flatMap(\.items)
         case .pinned:
-            return TodoSort.sorted(all.filter { $0.isPinned && !$0.isCompleted })
+            return TodoSort.sorted(all.filter { $0.deletedAt == nil && $0.isPinned && !$0.isCompleted })
         case .logbook:
-            return all.filter(\.isCompleted)
+            return all.filter { $0.deletedAt == nil && $0.isCompleted }
                 .sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
+        case .trash:
+            return all.compactMap { item in item.deletedAt.map { (item, $0) } }
+                .sorted { $0.1 > $1.1 }.map { $0.0 }
         }
     }
 
@@ -68,8 +71,9 @@ struct ListRules {
         switch list {
         case .today: return all.filter(isInToday).count
         case .upcoming: return all.filter(isUpcoming).count
-        case .pinned: return all.filter { $0.isPinned && !$0.isCompleted }.count
-        case .logbook: return all.filter(\.isCompleted).count
+        case .pinned: return all.filter { $0.deletedAt == nil && $0.isPinned && !$0.isCompleted }.count
+        case .logbook: return all.filter { $0.deletedAt == nil && $0.isCompleted }.count
+        case .trash: return all.filter { $0.deletedAt != nil }.count
         }
     }
 
@@ -82,12 +86,12 @@ struct ListRules {
     }
 
     private func matches(_ item: TodoItem, group: TodoGroup?) -> Bool {
-        guard !item.isCompleted else { return false }
+        guard item.deletedAt == nil, !item.isCompleted else { return false }
         guard let group else { return item.group == nil }
         return item.group?.persistentModelID == group.persistentModelID
     }
 
     private func matches(_ item: TodoItem, tag: TodoTag) -> Bool {
-        !item.isCompleted && (item.tags ?? []).contains { $0.persistentModelID == tag.persistentModelID }
+        item.deletedAt == nil && !item.isCompleted && (item.tags ?? []).contains { $0.persistentModelID == tag.persistentModelID }
     }
 }

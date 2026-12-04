@@ -17,6 +17,7 @@ final class TodoItem {
     // 할 일을 지우면 하위 할 일도 같이 지운다.
     @Relationship(deleteRule: .cascade, inverse: \Subtask.item)
     var subtasks: [Subtask]? = []
+    var deletedAt: Date?
     var completedAt: Date?
     var createdAt: Date = Date()
 

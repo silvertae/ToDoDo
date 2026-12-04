@@ -39,7 +39,7 @@ final class AppState {
     /// enum의 case에 값을 붙일 수 있다(연관값). JS의 { type: "completed", itemID, stamp } 같은 꼴.
     enum UndoToast: Equatable {
         case completed(itemID: PersistentIdentifier, stamp: Date)
-        case deleted(ItemSnapshot)
+        case deleted(itemID: PersistentIdentifier)
         /// "저장하지 못했습니다" (되돌리기 버튼 없음)
         case saveFailed
     }
@@ -124,8 +124,8 @@ final class AppState {
             }
         case .smart(.upcoming):
             item.whenDate = QuickDate.tomorrow.date(today: today, calendar: calendar)
-        case .smart(.logbook):
-            // 완료 기록 화면에서는 새 할 일이 안 보이므로 오늘로 옮긴다.
+        case .smart(.logbook), .smart(.trash):
+            // 완료 기록과 휴지통에서 새 할 일을 만들면 오늘로 옮긴다.
             sidebar = .smart(.today)
             item.whenDate = QuickDate.today.date(today: today, calendar: calendar)
         case .unclassified:
@@ -160,21 +160,28 @@ final class AppState {
         }
     }
 
-    /// 선택을 옆 줄로 옮긴 뒤 할 일을 지우고, 되돌리기 알림을 띄운다.
-    /// groups: 다른 동작들과 모양을 맞추려고 받는다(되살릴 때는 undo가 받은 목록을 쓴다).
-    func delete(_ item: TodoItem, order: [PersistentIdentifier], groups: [TodoGroup], in context: ModelContext) {
+    func delete(_ item: TodoItem, order: [PersistentIdentifier], in context: ModelContext) {
+        guard ItemDeletion.moveToTrash(item, in: context, commit: commit) else { return }
         let id = item.persistentModelID
         if selectedItemID == id {
             selectedItemID = KeyboardNavigation.selectionAfterRemoving(id, from: order)
         }
-        // 저장이 실패하면 nil → "삭제함 · 되돌리기"는 띄우지 않는다.
-        guard let snapshot = ItemDeletion.delete(item, in: context, commit: commit) else { return }
-        undoToast = .deleted(snapshot)
+        undoToast = .deleted(itemID: id)
         undoToastSerial &+= 1
     }
 
+    func restore(_ item: TodoItem, in context: ModelContext) {
+        guard ItemDeletion.restore(item, in: context, commit: commit) else { return }
+        if undoToast == .deleted(itemID: item.persistentModelID) { undoToast = nil }
+    }
+
+    func emptyTrash(in context: ModelContext) {
+        guard ItemDeletion.emptyTrash(in: context, commit: commit) else { return }
+        if case .deleted = undoToast { undoToast = nil }
+    }
+
     /// 마지막 완료·삭제를 되돌리고 알림을 닫는다.
-    func undo(groups: [TodoGroup], in context: ModelContext) {
+    func undo(in context: ModelContext) {
         // switch로 enum의 연관값을 꺼낸다 (case .completed(let a, let b)).
         switch undoToast {
         case .completed(let itemID, let stamp):
@@ -184,9 +191,11 @@ final class AppState {
                 // 실제로 되돌려졌을 때만 그 할 일을 다시 선택한다 (삭제 되돌리기와 같게).
                 if item.completedAt == nil { selectedItemID = itemID }
             }
-        case .deleted(let snapshot):
-            let item = ItemDeletion.restore(snapshot, groups: groups, in: context, commit: commit)  // 안에서 저장까지 한다
-            selectedItemID = item.persistentModelID
+        case .deleted(let itemID):
+            if let item = findItem(itemID, in: context),
+               ItemDeletion.restore(item, in: context, commit: commit) {
+                selectedItemID = itemID
+            }
         case .saveFailed, nil:
             // 저장 실패 알림에는 되돌릴 것이 없다
             break

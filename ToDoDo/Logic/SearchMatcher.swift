@@ -11,7 +11,7 @@ enum SearchMatcher {
 
     /// 모든 토큰이 제목·메모·하위 할 일 제목·태그 이름 중 어딘가에 있으면 true.
     static func matches(_ item: TodoItem, tokens: [String]) -> Bool {
-        guard !tokens.isEmpty else { return false }
+        guard item.deletedAt == nil, !tokens.isEmpty else { return false }
         let fields = [item.title, item.notes]
             + (item.subtasks ?? []).map(\.title)
             + (item.tags ?? []).map(\.name)

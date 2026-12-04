@@ -222,7 +222,7 @@ struct AppStateTests {
         let state = makeState()
         state.toggleComplete(items[1], order: items.map(\.persistentModelID), in: context)
         #expect(items[1].completedAt != nil)
-        state.undo(groups: [], in: context)
+        state.undo(in: context)
         #expect(items[1].completedAt == nil)
         #expect(state.undoToast == nil)
         #expect(!context.hasChanges)
@@ -237,7 +237,7 @@ struct AppStateTests {
         state.selectedItemID = items[1].persistentModelID
         state.toggleComplete(items[1], order: order, in: context)
         #expect(state.selectedItemID == items[2].persistentModelID)
-        state.undo(groups: [], in: context)
+        state.undo(in: context)
         #expect(state.selectedItemID == items[1].persistentModelID)
     }
 
@@ -255,22 +255,24 @@ struct AppStateTests {
         #expect(state.undoToast == nil)
     }
 
-    @Test func 삭제를_되돌리면_새_할_일이_선택된다() throws {
+    @Test func 삭제를_되돌리면_같은_할_일이_선택된다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext
         let items = try makeThree(in: context)
         let state = makeState()
         state.selectedItemID = items[1].persistentModelID
-        state.delete(items[1], order: items.map(\.persistentModelID), groups: [], in: context)
+        state.delete(items[1], order: items.map(\.persistentModelID), in: context)
         #expect(state.selectedItemID == items[2].persistentModelID)
         guard case .deleted = state.undoToast else {
             Issue.record("삭제 알림이 없다")
             return
         }
-        state.undo(groups: [], in: context)
+        state.undo(in: context)
         let id = try #require(state.selectedItemID)
         let all = try context.fetch(FetchDescriptor<TodoItem>())
         let restored = try #require(all.first { $0.persistentModelID == id })
+        #expect(restored === items[1])
+        #expect(restored.deletedAt == nil)
         #expect(restored.title == "b")
         #expect(all.count == 3)
         #expect(state.undoToast == nil)
@@ -308,7 +310,7 @@ struct AppStateTests {
         // 완료 취소는 알림을 띄우지 않으므로 번호도 그대로
         state.toggleComplete(items[0], order: order, in: context)
         #expect(state.undoToastSerial == start + 1)
-        state.delete(items[1], order: order, groups: [], in: context)
+        state.delete(items[1], order: order, in: context)
         #expect(state.undoToastSerial == start + 2)
     }
 
@@ -332,7 +334,7 @@ struct AppStateTests {
         let items = try makeThree(in: context)
         let state = makeState()
         state.commit = failingCommit
-        state.delete(items[1], order: items.map(\.persistentModelID), groups: [], in: context)
+        state.delete(items[1], order: items.map(\.persistentModelID), in: context)
         if case .deleted = state.undoToast { Issue.record("저장 실패인데 삭제 알림이 떴다") }
     }
 
@@ -352,7 +354,7 @@ struct AppStateTests {
         let state = makeState()
         state.selectedItemID = items[0].persistentModelID
         state.showSaveFailure()
-        state.undo(groups: [], in: context)
+        state.undo(in: context)
         #expect(state.undoToast == nil)
         #expect(state.selectedItemID == items[0].persistentModelID)
         #expect(try context.fetch(FetchDescriptor<TodoItem>()).count == 3)
@@ -529,7 +531,7 @@ struct AppStateTests {
         state.toggleComplete(items[0], order: state.visibleOrder, in: context)
         state.sidebar = .smart(.pinned)
         try refreshVisible(state, in: context)
-        state.undo(groups: [], in: context)
+        state.undo(in: context)
         try refreshVisible(state, in: context)
         #expect(state.selectedItemID == items[0].persistentModelID)
         #expect(!state.isSelectionVisible)

@@ -136,7 +136,7 @@ struct SidebarView: View {
                 pendingDelete = PendingGroupDelete(
                     id: id,
                     name: group.name,
-                    itemCount: group.items?.count ?? 0  // 미완료 + 완료 모두
+                    itemCount: group.items?.filter { $0.deletedAt == nil }.count ?? 0
                 )
             }
         )
@@ -221,7 +221,7 @@ struct SidebarView: View {
         dropTargetID = nil
         guard let itemID = ItemDrag.id(from: payload) else { return false }
         // 식별자로 할 일을 찾는다 (model(for:)는 없는 ID에서 죽을 수 있어 fetch를 쓴다)
-        let descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == itemID })
+        let descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == itemID && $0.deletedAt == nil })
         guard let item = try? modelContext.fetch(descriptor).first else { return false }
         var moved = false
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {

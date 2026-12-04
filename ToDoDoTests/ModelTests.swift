@@ -10,9 +10,10 @@ struct ModelTests {
         try AppSchema.makeContainer(inMemory: true)
     }
 
-    @Test func 스키마_버전은_1_0_0() {
+    @Test func 스키마_버전은_2_0_0() {
         #expect(SchemaV1.versionIdentifier == Schema.Version(1, 0, 0))
-        #expect(AppMigrationPlan.schemas.count == 1)
+        #expect(SchemaV2.versionIdentifier == Schema.Version(2, 0, 0))
+        #expect(AppMigrationPlan.schemas.count == 2)
     }
 
     @Test func 디스크_저장소를_다시_열어도_데이터가_남는다() throws {
@@ -33,6 +34,45 @@ struct ModelTests {
         let reopened = try AppSchema.makeContainer(url: url)
         let groups = try reopened.mainContext.fetch(FetchDescriptor<TodoGroup>())
         #expect(groups.count == 1)
+    }
+
+    @Test func 이전_저장소를_옮기고_휴지통_상태를_재실행_후에도_읽는다() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("migration.store")
+
+        do {
+            let schema = Schema(versionedSchema: SchemaV1.self)
+            let v1 = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)])
+            let item = SchemaV1.TodoItem()
+            item.title = "기존 할 일"
+            let group = SchemaV1.TodoGroup()
+            group.name = "기존 그룹"
+            let tag = SchemaV1.TodoTag()
+            tag.name = "기존 태그"
+            let subtask = SchemaV1.Subtask()
+            subtask.title = "기존 하위 할 일"
+            v1.mainContext.insert(item)
+            item.group = group
+            item.tags = [tag]
+            item.subtasks = [subtask]
+            try v1.mainContext.save()
+        }
+
+        do {
+            let v2 = try AppSchema.makeContainer(url: url)
+            let item = try #require(v2.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
+            #expect(item.title == "기존 할 일")
+            #expect(item.group?.name == "기존 그룹")
+            #expect(item.tags?.map(\.name) == ["기존 태그"])
+            #expect(item.subtasks?.map(\.title) == ["기존 하위 할 일"])
+            #expect(item.deletedAt == nil)
+            #expect(ItemDeletion.moveToTrash(item, in: v2.mainContext))
+        }
+        let reopened = try AppSchema.makeContainer(url: url)
+        let item = try #require(reopened.mainContext.fetch(FetchDescriptor<TodoItem>()).first)
+        #expect(item.deletedAt != nil)
     }
 
     @Test func 빈_제목은_제목_없음으로_보인다() {

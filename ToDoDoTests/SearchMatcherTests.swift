@@ -86,7 +86,7 @@ struct SearchMatcherTests {
         let container = try AppSchema.makeContainer(inMemory: true)
         let (gs, ts) = try groupsAndTags(container.mainContext, groups: ["하나", "둘"], tags: ["태그"])
         let result = SearchMatcher.destinations(matching: "", groups: gs, tags: ts, hasUnclassified: true)
-        #expect(result == [.smart(.today), .smart(.upcoming), .smart(.pinned), .smart(.logbook),
+        #expect(result == [.smart(.today), .smart(.upcoming), .smart(.pinned), .smart(.logbook), .smart(.trash),
                            .group(gs[0].persistentModelID), .group(gs[1].persistentModelID)])
     }
 

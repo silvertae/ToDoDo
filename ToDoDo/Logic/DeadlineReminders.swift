@@ -17,7 +17,7 @@ enum DeadlineReminders {
 
     static func plan(items: [TodoItem], now: Date, minutes: Int, calendar: Calendar) -> [DeadlineReminder] {
         // 미완료·마감 있는 것만 날짜(0시)별로 묶는다. Dictionary(grouping:)은 JS의 groupBy와 비슷하다.
-        let pending = items.filter { !$0.isCompleted && $0.deadline != nil }
+        let pending = items.filter { $0.deletedAt == nil && !$0.isCompleted && $0.deadline != nil }
         let byDay = Dictionary(grouping: pending) { calendar.startOfDay(for: $0.deadline!) }
 
         var reminders: [DeadlineReminder] = []

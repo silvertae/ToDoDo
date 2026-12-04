@@ -11,7 +11,7 @@ struct DetailView: View {
             // 식별자로 실제 모델을 찾는다 (지워졌으면 nil)
             if let id = appState.selectedItemID,
                let item = modelContext.model(for: id) as? TodoItem,
-               !item.isDeleted {
+               !item.isDeleted, item.deletedAt == nil {
                 DetailContent(item: item)
                     .id(id)  // 다른 할 일로 바뀌면 화면 상태(포커스 등)를 새로 시작
             } else {
