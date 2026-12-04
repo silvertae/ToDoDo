@@ -9,6 +9,8 @@ enum Metrics {
     static let s24: CGFloat = 24
     static let s32: CGFloat = 32
 
+    static let taskDragPreviewHeight = s32
+
     static let radiusControl: CGFloat = 8
     static let radiusCard: CGFloat = 12
     static let radiusSidebarItem: CGFloat = 6

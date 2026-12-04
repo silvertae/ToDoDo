@@ -14,7 +14,7 @@ struct TaskDragTitle: View {
             .truncationMode(.tail)
             .padding(.horizontal, Metrics.s12)
             .frame(maxWidth: Self.width, alignment: .leading)
-            .frame(height: Metrics.s32)
+            .frame(height: Metrics.taskDragPreviewHeight)
             .background(Theme.raise, in: shape)
             .overlay { shape.strokeBorder(Theme.focusRing, lineWidth: 1) }
             .shadow(color: .black.opacity(0.35), radius: Metrics.s8, y: Metrics.s4)
@@ -34,8 +34,8 @@ struct LiftedTaskOverlay: View {
                 let x = pointerX + width + Metrics.s12 <= root.width
                     ? pointerX + Metrics.s12
                     : max(0, pointerX - width - Metrics.s12)
-                let y = min(max(0, drag.pointer.y - root.minY - Metrics.s16),
-                            max(0, root.height - Metrics.s32))
+                let y = min(max(0, drag.pointer.y - root.minY - Metrics.taskDragPreviewHeight / 2),
+                            max(0, root.height - Metrics.taskDragPreviewHeight))
 
                 TaskDragTitle(title: drag.title)
                     .frame(width: width, alignment: .leading)

@@ -35,8 +35,8 @@ struct TaskRowDropTarget: ViewModifier {
                     shape.fill(Theme.accent.opacity(0.10))
                         .overlay { shape.strokeBorder(Theme.focusRing, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
                         .padding(.horizontal, Metrics.s8)
-                        .padding(.vertical, 2)
-                        .frame(height: gap.height)
+                        .frame(height: Metrics.taskDragPreviewHeight)
+                        .frame(height: gap.height, alignment: .center)
                         .offset(y: (gap.placement == .after ? rowHeight : 0) - (gap.movesDown ? gap.height : 0))
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
