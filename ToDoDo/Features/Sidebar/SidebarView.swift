@@ -9,6 +9,7 @@ struct SidebarView: View {
     // @Query: 저장소에서 모델을 읽어 오고, 바뀌면 화면을 자동으로 다시 그린다.
     @Query private var items: [TodoItem]
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
+    @Query(sort: \TodoProject.name) private var projects: [TodoProject]
     @Query(sort: \TodoTag.name) private var tags: [TodoTag]
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,6 +17,8 @@ struct SidebarView: View {
     @State private var editingGroupID: PersistentIdentifier?
     /// 삭제 확인 창에 띄울 내용 (nil이면 창 닫힘). 모델 대신 값만 담아, 지운 뒤에 다시 읽혀도 안전하다.
     @State private var pendingDelete: PendingGroupDelete?
+    @State private var projectEditor: ProjectEditorSession?
+    @State private var pendingProjectDelete: TodoProject?
     /// 끌어다 놓기 중 위에 올라와 있는 그룹 줄
     @State private var dropTargetID: PersistentIdentifier?
 
@@ -51,8 +54,18 @@ struct SidebarView: View {
                     sectionLabel("그룹 · 점을 눌러 색 변경")
                     ForEach(groups) { group in
                         groupRow(group, count: rules.count(in: group, from: items))
+                        ForEach(projects.filter { $0.group === group }) { project in
+                            projectRow(project, rules: rules)
+                                .padding(.leading, Metrics.s16)
+                        }
                     }
                     newGroupButton
+
+                    sectionLabel("프로젝트")
+                    ForEach(projects.filter { $0.group == nil }) { project in
+                        projectRow(project, rules: rules)
+                    }
+                    newProjectButton
 
                     // 미분류: 미완료 할 일이 있을 때만
                     let unclassified = rules.count(in: nil, from: items)
@@ -114,6 +127,27 @@ struct SidebarView: View {
             if pending.itemCount > 0 {
                 Text("할 일 \(pending.itemCount)개는 미분류로 옮겨집니다.")
             }
+            if pending.projectCount > 0 {
+                Text("프로젝트 \(pending.projectCount)개는 독립 프로젝트로 남습니다.")
+            }
+        }
+        .sheet(item: $projectEditor) { session in
+            ProjectEditor(project: session.project, initialGroup: session.group) { project in
+                appState.sidebar = .project(project.persistentModelID)
+            }
+        }
+        .alert(
+            pendingProjectDelete.map { "‘\($0.name)’ 프로젝트를 삭제할까요?" } ?? "",
+            isPresented: Binding(
+                get: { pendingProjectDelete != nil },
+                set: { if !$0 { pendingProjectDelete = nil } }
+            ),
+            presenting: pendingProjectDelete
+        ) { project in
+            Button("삭제", role: .destructive) { deleteProject(project) }
+            Button("취소", role: .cancel) {}
+        } message: { project in
+            Text(project.group.map { "할 일은 ‘\($0.name)’ 그룹에 남습니다." } ?? "할 일은 미분류로 옮겨집니다.")
         }
     }
 
@@ -143,7 +177,8 @@ struct SidebarView: View {
                 pendingDelete = PendingGroupDelete(
                     id: id,
                     name: group.name,
-                    itemCount: group.items?.filter { $0.deletedAt == nil }.count ?? 0
+                    itemCount: group.items?.filter { $0.deletedAt == nil && $0.project == nil }.count ?? 0,
+                    projectCount: group.projects?.count ?? 0
                 )
             }
         )
@@ -246,6 +281,56 @@ struct SidebarView: View {
         Persistence.save(modelContext)
     }
 
+    private var newProjectButton: some View {
+        Button {
+            let group: TodoGroup?
+            if case .group(let id) = appState.sidebar {
+                group = groups.first { $0.persistentModelID == id }
+            } else {
+                group = nil
+            }
+            projectEditor = ProjectEditorSession(group: group)
+        } label: {
+            Text("+ 새 프로젝트")
+                .font(Typography.caption)
+                .foregroundStyle(Theme.subtle)
+                .padding(Metrics.s8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func projectRow(_ project: TodoProject, rules: ListRules) -> some View {
+        let selection = SidebarSelection.project(project.persistentModelID)
+        return SidebarRow(
+            title: project.name,
+            count: rules.count(inProject: project.persistentModelID, from: items),
+            isSelected: appState.sidebar == selection
+        ) { selected in
+            Image(systemName: "folder")
+                .font(.system(size: 12))
+                .foregroundStyle(selected ? Theme.accent : Theme.subtle)
+                .frame(width: 14)
+        } action: {
+            appState.sidebar = selection
+        }
+        .contextMenu {
+            Button("프로젝트 편집") { projectEditor = ProjectEditorSession(project: project, group: project.group) }
+            Button("프로젝트 삭제", role: .destructive) { pendingProjectDelete = project }
+        }
+    }
+
+    private func deleteProject(_ project: TodoProject) {
+        let id = project.persistentModelID
+        let fallback = project.group.map { SidebarSelection.group($0.persistentModelID) } ?? .unclassified
+        pendingProjectDelete = nil
+        guard ProjectEditing.delete(project, in: modelContext, commit: appState.commit) else { return }
+        if appState.sidebar == .project(id) {
+            appState.sidebar = fallback
+        }
+    }
+
     // MARK: - 공통 모양
 
     // 검색 자리 (누르면 ⌘K 검색 창이 열린다)
@@ -338,6 +423,13 @@ private struct PendingGroupDelete {
     let id: PersistentIdentifier
     let name: String
     let itemCount: Int
+    let projectCount: Int
+}
+
+private struct ProjectEditorSession: Identifiable {
+    let id = UUID()
+    var project: TodoProject?
+    var group: TodoGroup?
 }
 
 /// 사이드바 한 줄. leading: 앞쪽 아이콘을 만드는 클로저(선택 여부를 받는다).

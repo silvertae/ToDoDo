@@ -15,6 +15,7 @@ struct QuickEntryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // @Query: SwiftData에서 그룹 목록을 읽어 온다. 열어 둔 사이 바뀌어도 자동으로 갱신된다.
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
+    @Query(sort: \TodoProject.name) private var projects: [TodoProject]
 
     @State private var draft = QuickEntryDraft()
     // 팝오버 세 개의 "열림" 상태. 창을 닫을 때 한꺼번에 내리려고 이 뷰가 쥔다.
@@ -110,7 +111,7 @@ struct QuickEntryView: View {
                 labeled("언제") {
                     DateFieldButton(title: "언제 할지", date: $draft.whenDate,
                                     today: today, calendar: calendar, display: dueText.detailWhen,
-                                    isPresented: $isWhenPickerPresented)
+                                    isPresented: $isWhenPickerPresented, isSomeday: $draft.isSomeday)
                 }
                 labeled("마감") {
                     DateFieldButton(title: "마감", date: $draft.deadline,
@@ -118,7 +119,8 @@ struct QuickEntryView: View {
                                     isPresented: $isDeadlinePickerPresented)
                 }
                 Spacer(minLength: 0)
-                GroupPickerButton(group: groupBinding, groups: groups, isPresented: $isGroupPickerPresented)
+                GroupPickerButton(location: locationBinding, groups: groups, projects: projects,
+                                  isPresented: $isGroupPickerPresented)
             }
             TextField("태그, 쉼표로 구분", text: $draft.tagText)
                 .textFieldStyle(.plain)
@@ -157,11 +159,26 @@ struct QuickEntryView: View {
 
     private var dueText: DueText { DueText(today: today, calendar: calendar) }
 
-    /// Binding(get:set:): draft에는 그룹 ID만 있으므로, 그룹 객체와 ID 사이를 오가는 연결을 직접 만든다.
-    private var groupBinding: Binding<TodoGroup?> {
+    private var locationBinding: Binding<TaskLocation> {
         Binding(
-            get: { draft.groupID.flatMap { id in groups.first { $0.persistentModelID == id } } },
-            set: { draft.groupID = $0?.persistentModelID }
+            get: {
+                if let project = projects.first(where: { $0.persistentModelID == draft.projectID }) {
+                    return .project(project)
+                }
+                if let group = groups.first(where: { $0.persistentModelID == draft.groupID }) {
+                    return .group(group)
+                }
+                return .unclassified
+            },
+            set: { location in
+                draft.projectID = nil
+                draft.groupID = nil
+                switch location {
+                case .unclassified: break
+                case .group(let group): draft.groupID = group.persistentModelID
+                case .project(let project): draft.projectID = project.persistentModelID
+                }
+            }
         )
     }
 
@@ -179,7 +196,7 @@ struct QuickEntryView: View {
             guard draft.canSave else { isSaving = false; return }
             // do/catch: try가 던진 오류를 catch에서 받는다 (JS의 try/catch와 같다)
             do {
-                try draft.save(groups: groups, calendar: calendar, in: modelContext)
+                try draft.save(groups: groups, projects: projects, calendar: calendar, in: modelContext)
                 onClose()
             } catch {
                 // 저장 실패: 창과 입력값은 그대로 두고, 다시 ↩를 받을 수 있게 한다.

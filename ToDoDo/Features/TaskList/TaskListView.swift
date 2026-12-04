@@ -10,6 +10,7 @@ struct TaskListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query private var items: [TodoItem]
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
+    @Query private var projects: [TodoProject]
     @Query private var tags: [TodoTag]
 
     /// 목록이 키보드 포커스를 가졌는지. @FocusState: 포커스를 읽고 바꿀 수 있는 상태.
@@ -329,6 +330,8 @@ struct TaskListView: View {
             return list.title
         case .group(let id):
             return groups.first { $0.persistentModelID == id }?.name ?? "그룹"
+        case .project(let id):
+            return projects.first { $0.persistentModelID == id }?.name ?? "프로젝트"
         case .unclassified:
             return "미분류"
         case .tag(let id):
@@ -743,7 +746,7 @@ struct TaskListView: View {
 
     private func addItem() {
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-            _ = appState.makeNewItem(in: modelContext, groups: groups, tags: tags)
+            _ = appState.makeNewItem(in: modelContext, groups: groups, tags: tags, projects: projects)
         }
     }
 }

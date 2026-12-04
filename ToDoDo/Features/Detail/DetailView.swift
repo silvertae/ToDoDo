@@ -11,6 +11,7 @@ struct DetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // @Query: 저장된 그룹을 order 순으로 읽어 온다 (그룹 고르기 메뉴용)
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
+    @Query(sort: \TodoProject.name) private var projects: [TodoProject]
     // @FocusState: 어떤 입력창에 커서가 있는지 나타내는 값
     @FocusState private var titleFocused: Bool
     @State private var isEditingTitle = false
@@ -26,10 +27,8 @@ struct DetailView: View {
             SubtaskEditor(item: item)
             notes
         }
-        // 고정·그룹·날짜가 바뀌면 바로 저장한다 (태그·하위 할 일과 같은 방식).
+        // 고정·마감이 바뀌면 바로 저장한다.
         .onChange(of: item.isPinned) { _, _ in save() }
-        .onChange(of: item.group) { _, _ in save() }
-        .onChange(of: item.whenDate) { _, _ in save() }
         .onChange(of: item.deadline) { _, _ in save() }
         .onChange(of: item.title) { _, newTitle in
             if !isEditingTitle { titleDraft = newTitle }
@@ -123,9 +122,17 @@ struct DetailView: View {
                 .help("편집 접기 (Esc)")
                 .accessibilityLabel("편집 접기")
             }
-            GroupPickerButton(group: $item.group, groups: groups, isPresented: popoverBinding(.group),
+            GroupPickerButton(location: locationBinding, groups: groups, projects: projects,
+                              isPresented: popoverBinding(.group),
                               onDone: { appState.requestListFocus() })
         }
+    }
+
+    private var locationBinding: Binding<TaskLocation> {
+        Binding(
+            get: { TaskLocation(item: item) },
+            set: { appState.moveItem(item, to: $0, in: modelContext, commit: appState.commit) }
+        )
     }
 
     private var fields: some View {
@@ -136,6 +143,8 @@ struct DetailView: View {
                     today: appState.today, calendar: appState.calendar,
                     display: appState.dueText.detailWhen,
                     isPresented: whenPopoverBinding,
+                    isSomeday: $item.isSomeday,
+                    onChange: save,
                     onDone: { appState.requestListFocus() }
                 )
             }

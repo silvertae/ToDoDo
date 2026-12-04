@@ -7,8 +7,10 @@ struct QuickEntryDraft: Equatable {
     var title = ""
     var notes = ""
     var whenDate: Date?
+    var isSomeday = false
     var deadline: Date?
     var groupID: PersistentIdentifier?  // 그룹 객체 대신 ID만 들고 있다
+    var projectID: PersistentIdentifier?
     var tagText = ""  // 쉼표로 구분한 태그 입력 그대로
 
     /// 제목이 공백뿐이 아니면 저장할 수 있다.
@@ -21,17 +23,22 @@ struct QuickEntryDraft: Equatable {
     /// (그래야 다시 ↩를 눌렀을 때 할 일이 두 개 생기지 않는다)
     /// throws: 이 함수는 오류를 던질 수 있다는 표시. 부르는 쪽은 try를 붙여야 한다.
     @discardableResult
-    func save(groups: [TodoGroup], calendar: Calendar, in context: ModelContext,
+    func save(groups: [TodoGroup], projects: [TodoProject] = [], calendar: Calendar, in context: ModelContext,
               commit: Persistence.Commit = Persistence.commit) throws -> TodoItem? {
         guard canSave else { return nil }
         let item = TodoItem()
         context.insert(item)
         item.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         item.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        item.whenDate = whenDate.map { DayNormalizer.startOfDay($0, calendar: calendar) }
+        ItemActions.setWhen(item, date: whenDate.map { DayNormalizer.startOfDay($0, calendar: calendar) },
+                            isSomeday: isSomeday)
         item.deadline = deadline.map { DayNormalizer.startOfDay($0, calendar: calendar) }
         // 그룹이 그 사이 지워졌으면 목록에 없으므로 미분류(nil)가 된다.
-        item.group = groupID.flatMap { id in groups.first { $0.persistentModelID == id } }
+        if let projectID, let project = projects.first(where: { $0.persistentModelID == projectID }) {
+            ItemActions.moveToProject(item, to: project)
+        } else {
+            item.group = groupID.flatMap { id in groups.first { $0.persistentModelID == id } }
+        }
         var createdTags: [TodoTag] = []
         do {
             createdTags = try TagEditing.addTags(from: tagText, to: item, in: context)

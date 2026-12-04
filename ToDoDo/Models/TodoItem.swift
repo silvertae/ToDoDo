@@ -7,10 +7,12 @@ final class TodoItem {
     var title: String = ""
     var notes: String = ""
     var whenDate: Date?
+    var isSomeday: Bool = false
     var deadline: Date?
     var priorityRaw: Int = 0
     var isPinned: Bool = false
-    var group: TodoGroup?   // nil이면 미분류
+    var group: TodoGroup?
+    var project: TodoProject?
     // 태그를 지워도 할 일은 남는다. 역관계는 이쪽에서만 선언한다.
     @Relationship(deleteRule: .nullify, inverse: \TodoTag.items)
     var tags: [TodoTag]? = []
@@ -32,6 +34,11 @@ final class TodoItem {
     }
 
     var isCompleted: Bool { completedAt != nil }
+
+    var effectiveGroup: TodoGroup? {
+        if let project { return project.group }
+        return group
+    }
 
     /// 제목이 비었거나 공백뿐이면 "제목 없음"
     var hasTitle: Bool {

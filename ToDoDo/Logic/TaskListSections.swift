@@ -32,6 +32,8 @@ enum TaskListSections {
             let group = groups.first { $0.persistentModelID == id }
             // 그룹을 못 찾으면(지워진 경우) 빈 목록
             return [TaskListSection(id: "group", title: nil, items: group.map { rules.items(in: $0, from: items) } ?? [])]
+        case .project(let id):
+            return [TaskListSection(id: "project", title: nil, items: rules.items(inProject: id, from: items))]
         case .unclassified:
             return [TaskListSection(id: "unclassified", title: nil, items: rules.items(in: nil, from: items))]
         case .tag(let id):

@@ -37,6 +37,7 @@ struct RootView: View {
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
+    @Query private var projects: [TodoProject]
     @Query private var tags: [TodoTag]
 
     init(appState: AppState = AppState(), paneLayout: PaneLayout = PaneLayout()) {
@@ -65,10 +66,13 @@ struct RootView: View {
         }
         // 그룹·태그가 늘거나 줄면, 선택한 그룹·태그가 사라졌는지 확인한다.
         .onChange(of: groups.count) {
-            appState.validateSidebar(groups: groups, tags: tags)
+            appState.validateSidebar(groups: groups, tags: tags, projects: projects)
         }
         .onChange(of: tags.count) {
-            appState.validateSidebar(groups: groups, tags: tags)
+            appState.validateSidebar(groups: groups, tags: tags, projects: projects)
+        }
+        .onChange(of: projects.map(\.persistentModelID)) {
+            appState.validateSidebar(groups: groups, tags: tags, projects: projects)
         }
         // 자정이 지나거나 앱으로 돌아오면 "오늘"을 다시 계산한다.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
@@ -140,7 +144,7 @@ struct RootView: View {
         appState.isSearchPresented = false
         dismissEditor()
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-            _ = appState.makeNewItem(in: modelContext, groups: groups, tags: tags)
+            _ = appState.makeNewItem(in: modelContext, groups: groups, tags: tags, projects: projects)
         }
     }
 
