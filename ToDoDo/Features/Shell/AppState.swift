@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import SwiftData
 import Observation
@@ -14,6 +15,36 @@ enum SidebarSelection: Hashable {
 /// 화면 전체가 공유하는 상태. @Observable: 값이 바뀌면 이 값을 읽는 뷰만 다시 그려진다.
 @Observable
 final class AppState {
+    var sidebarGroupFrames: [PersistentIdentifier: CGRect] = [:]
+    var sidebarDropBounds: CGRect = .null
+    var taskGroupDropTarget: PersistentIdentifier?
+
+    func groupDropTarget(at point: CGPoint) -> PersistentIdentifier? {
+        guard sidebarDropBounds.contains(point) else { return nil }
+        return sidebarGroupFrames.first { $0.value.contains(point) }?.key
+    }
+
+    @discardableResult
+    func moveDroppedTask(_ source: PersistentIdentifier, to target: PersistentIdentifier,
+                         in context: ModelContext, commit: Persistence.Commit = Persistence.commit) -> Bool {
+        let task = FetchDescriptor<TodoItem>(predicate: #Predicate {
+            $0.persistentModelID == source && $0.deletedAt == nil
+        })
+        let group = FetchDescriptor<TodoGroup>(predicate: #Predicate { $0.persistentModelID == target })
+        guard let item = try? context.fetch(task).first,
+              let destination = try? context.fetch(group).first else { return false }
+
+        let previousGroup = item.group
+        let previousOrder = item.manualOrder
+        guard ItemActions.moveToGroup(item, to: destination) else { return false }
+        guard Persistence.save(context, commit: commit) else {
+            item.group = previousGroup
+            item.manualOrder = previousOrder
+            return false
+        }
+        return true
+    }
+
     var sidebar: SidebarSelection = .smart(.today)
     var selectedItemID: PersistentIdentifier?
     /// 방금 만든 할 일의 ID. 상세 화면이 이 ID와 같은 할 일을 열 때만 제목 입력 칸을 연다 (한 번 쓰면 비운다).

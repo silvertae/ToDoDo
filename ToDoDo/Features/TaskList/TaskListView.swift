@@ -17,7 +17,6 @@ struct TaskListView: View {
     @State private var confirmsEmptyTrash = false
     @State private var insertion: TaskListInsertion?
     @State private var reorderFrames: [PersistentIdentifier: CGRect] = [:]
-    @Namespace private var reorderSpace
     @GestureState private var handleDragID: PersistentIdentifier?
     @State private var draggedRow: (id: PersistentIdentifier, height: CGFloat)?
     @State private var trashSelection: Set<PersistentIdentifier> = []
@@ -307,7 +306,7 @@ struct TaskListView: View {
                             }
                         ))
                         .highPriorityGesture(reorderGesture(for: id), isEnabled: canReorder)
-                        .overlay(alignment: .trailing) {
+                        .overlay(alignment: .leading) {
                             if canReorder {
                                 reorderHandle(for: id)
                                     .visualEffect { content, _ in
@@ -315,7 +314,7 @@ struct TaskListView: View {
                                     }
                             }
                         }
-                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(reorderSpace)) }) { frame in
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
                             if canReorder { reorderFrames[id] = frame }
                         }
                         .onDisappear {
@@ -335,7 +334,6 @@ struct TaskListView: View {
                 }
             }
         }
-        .coordinateSpace(name: reorderSpace)
         .onChange(of: handleDragID) { previous, current in
             if current == nil, let previous, draggedRow?.id == previous {
                 clearReorderPreview()
@@ -356,7 +354,7 @@ struct TaskListView: View {
 
     private func reorderHandle(for id: PersistentIdentifier) -> some View {
         Image(systemName: "line.3.horizontal")
-            .font(Typography.caption)
+            .font(.system(size: Metrics.s8, weight: .medium))
             .foregroundStyle(Theme.subtle)
             .frame(width: Metrics.s24, height: Metrics.s32)
             .contentShape(Rectangle())
@@ -366,19 +364,26 @@ struct TaskListView: View {
     }
 
     private func reorderGesture(for id: PersistentIdentifier) -> some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .named(reorderSpace))
+        DragGesture(minimumDistance: 4, coordinateSpace: .global)
             .updating($handleDragID) { _, state, _ in state = id }
             .onChanged { value in
-                guard !appState.isEditingListTitle, let frame = reorderFrames[id],
-                      abs(value.translation.height) > abs(value.translation.width) else { return }
+                guard !appState.isEditingListTitle, let frame = reorderFrames[id] else { return }
                 if draggedRow?.id != id { draggedRow = (id, frame.height + 1) }
-                insertion = handleInsertion(at: value.location)
+                let group = appState.groupDropTarget(at: value.location)
+                if appState.taskGroupDropTarget != group { appState.taskGroupDropTarget = group }
+                insertion = group == nil ? handleInsertion(at: value.location) : nil
             }
             .onEnded { value in
-                guard draggedRow?.id == id, abs(value.translation.height) > abs(value.translation.width) else { return }
+                guard draggedRow?.id == id else { return }
                 defer { clearReorderPreview() }
-                guard let target = handleInsertion(at: value.location) else { return }
-                reorder(id, relativeTo: target.targetID, placement: target.placement)
+                if let group = appState.groupDropTarget(at: value.location) {
+                    let moved = withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                        appState.moveDroppedTask(id, to: group, in: modelContext)
+                    }
+                    if moved { Haptics.tap() }
+                } else if let target = handleInsertion(at: value.location) {
+                    reorder(id, relativeTo: target.targetID, placement: target.placement)
+                }
             }
     }
 
@@ -400,6 +405,7 @@ struct TaskListView: View {
     private func clearReorderPreview() {
         insertion = nil
         draggedRow = nil
+        appState.taskGroupDropTarget = nil
     }
 
     /// 화면에서 이 줄 바로 위에 붙은 할 일 줄. 사이에 구역 제목이 있거나 맨 위 줄이면 nil.

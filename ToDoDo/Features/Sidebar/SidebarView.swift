@@ -80,6 +80,13 @@ struct SidebarView: View {
                 .padding(.horizontal, Metrics.s8)
                 .padding(.top, Metrics.s12)
             }
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
+                appState.sidebarDropBounds = $0
+            }
+            .onDisappear {
+                appState.sidebarDropBounds = .null
+                appState.sidebarGroupFrames.removeAll()
+            }
             appearanceSwitch
                 .padding(Metrics.s8)
         }
@@ -142,10 +149,16 @@ struct SidebarView: View {
         )
         .overlay {
             // 끌어다 놓을 자리 표시
-            if dropTargetID == id {
+            if dropTargetID == id || appState.taskGroupDropTarget == id {
                 RoundedRectangle(cornerRadius: Metrics.radiusSidebarItem)
                     .strokeBorder(Theme.focusRing, lineWidth: 2)
             }
+        }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
+            appState.sidebarGroupFrames[id] = $0
+        }
+        .onDisappear {
+            appState.sidebarGroupFrames[id] = nil
         }
         // 끌기(.draggable)는 GroupRow 안에서 붙인다 (이름 편집 중에는 끄기 위해).
         // .dropDestination: 다른 그룹 줄을 이 줄 위에 놓으면 그 자리로 옮기고,
@@ -220,15 +233,10 @@ struct SidebarView: View {
     private func moveItem(payload: String, onto target: TodoGroup) -> Bool {
         dropTargetID = nil
         guard let itemID = ItemDrag.id(from: payload) else { return false }
-        // 식별자로 할 일을 찾는다 (model(for:)는 없는 ID에서 죽을 수 있어 fetch를 쓴다)
-        let descriptor = FetchDescriptor<TodoItem>(predicate: #Predicate { $0.persistentModelID == itemID && $0.deletedAt == nil })
-        guard let item = try? modelContext.fetch(descriptor).first else { return false }
-        var moved = false
-        withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-            moved = ItemActions.moveToGroup(item, to: target)
+        let moved = withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+            appState.moveDroppedTask(itemID, to: target.persistentModelID, in: modelContext)
         }
         guard moved else { return false }
-        save()
         Haptics.tap()
         return true
     }

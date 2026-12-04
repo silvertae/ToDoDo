@@ -66,7 +66,7 @@ struct TaskRowView: View {
             }
         }
         .padding(.horizontal, Metrics.s16)
-        .padding(.trailing, showsReorderHandle ? Metrics.s16 : 0)
+        .padding(.leading, showsReorderHandle ? Metrics.s12 : 0)
         .padding(.vertical, Metrics.s12)
         .background(isSelected ? Theme.raise : Color.clear, in: selectionShape)
         .overlay {
