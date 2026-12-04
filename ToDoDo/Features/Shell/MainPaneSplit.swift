@@ -23,6 +23,13 @@ struct MainPaneSplit: View {
         }
         .frame(minWidth: layout.minimumWidth)
         .background(Theme.bg)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Theme.line)
+                .frame(height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .toolbar {
             ToolbarSpacer(.flexible, placement: .primaryAction)
             ToolbarItemGroup(placement: .primaryAction) { controls }
