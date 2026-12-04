@@ -15,7 +15,6 @@ struct TaskListView: View {
     /// 목록이 키보드 포커스를 가졌는지. @FocusState: 포커스를 읽고 바꿀 수 있는 상태.
     @FocusState private var isListFocused: Bool
     @State private var confirmsEmptyTrash = false
-    @State private var draggedRow: DraggedTaskRow?
     @State private var insertion: TaskListInsertion?
     @State private var trashSelection: Set<PersistentIdentifier> = []
 
@@ -120,14 +119,14 @@ struct TaskListView: View {
         .onChange(of: isVisible) {
             if !isVisible {
                 isListFocused = false
-                clearReorderDrag()
+                insertion = nil
             }
         }
         // 목록(사이드바)이 바뀌면 새 목록에 보이지 않는 선택을 푼다 (⌘1~4·사이드바 클릭·그룹 만들기/지우기 모두).
         // onChange 안의 order는 새 목록으로 다시 그린 이번 body의 값이다.
         // 제목 편집 상태는 여기서 건드리지 않는다: 편집하던 줄이 사라지면 그 줄의 onDisappear가 제목을 저장하고 편집을 끝낸다.
         .onChange(of: appState.sidebar) {
-            clearReorderDrag()
+            insertion = nil
             trashSelection.removeAll()
             let kept = KeyboardNavigation.selectionAfterListChange(appState.selectedItemID, in: order)
             if kept != appState.selectedItemID { appState.selectedItemID = kept }  // 바뀔 때만 써서 불필요한 다시 그리기를 막는다
@@ -249,7 +248,8 @@ struct TaskListView: View {
         let bottomID = visible.last?.items.last?.persistentModelID
         // 선택 줄 바로 위·아래 구분선은 숨긴다 (라벤더 테두리에 회색 선이 붙어 겹선이 되지 않게).
         // 구분선은 "줄 뒤"에 그리므로 선택 줄 자신과 바로 위 줄의 구분선이 대상이다.
-        let canReorder = TaskReorder.supports(appState.sidebar)
+        let selection = appState.sidebar
+        let canReorder = TaskReorder.supports(selection)
         let selectedID = appState.selectedItemID
         let aboveSelectedID = Self.rowAbove(selectedID, in: visible)
         // LazyVStack: 화면에 보이는 줄만 만든다 (할 일이 많아도 빠르게)
@@ -270,12 +270,14 @@ struct TaskListView: View {
                                 isSelected: appState.selectedItemID == id,
                                 order: order,
                                 roundsTop: id == topID,
-                                roundsBottom: id == bottomID,
-                                reorderProvider: canReorder ? { beginReorderDrag(item) } : nil)
+                                roundsBottom: id == bottomID)
                         .modifier(TaskRowDropTarget(
                             enabled: canReorder, targetID: id, insertion: $insertion,
-                            canDrop: { canDrop(on: item) },
-                            move: { finishReorderDrag(on: id, placement: $0) }
+                            move: { source, placement in
+                                guard isVisible, appState.sidebar == selection,
+                                      !appState.isEditingListTitle else { return }
+                                reorder(source, relativeTo: id, placement: placement)
+                            }
                         ))
                         .id(id)  // scrollTo가 찾을 이름표
                         .contextMenu {
@@ -316,30 +318,6 @@ struct TaskListView: View {
             }
         }
         return nil
-    }
-
-    private func beginReorderDrag(_ item: TodoItem) -> NSItemProvider {
-        insertion = nil
-        draggedRow = DraggedTaskRow(id: item.persistentModelID, selection: appState.sidebar, isPinned: item.isPinned)
-        return TaskRowDropTarget.provider(for: item)
-    }
-
-    private func canDrop(on item: TodoItem) -> Bool {
-        guard let draggedRow else { return false }
-        return isVisible && !appState.isEditingListTitle && draggedRow.selection == appState.sidebar
-            && draggedRow.id != item.persistentModelID && draggedRow.isPinned == item.isPinned
-            && TaskReorder.active(item)
-    }
-
-    private func finishReorderDrag(on target: PersistentIdentifier, placement: TaskReorder.Placement) -> Bool {
-        defer { clearReorderDrag() }
-        guard let draggedRow, draggedRow.selection == appState.sidebar else { return false }
-        return reorder(draggedRow.id, relativeTo: target, placement: placement)
-    }
-
-    private func clearReorderDrag() {
-        draggedRow = nil
-        insertion = nil
     }
 
     @discardableResult
@@ -599,11 +577,4 @@ private func groupPreviewState(group name: String, selecting title: String, edit
         .modelContainer(container)
         .frame(width: 684, height: 600)
         .preferredColorScheme(.dark)
-}
-
-
-private struct DraggedTaskRow {
-    let id: PersistentIdentifier
-    let selection: SidebarSelection
-    let isPinned: Bool
 }
