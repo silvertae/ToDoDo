@@ -16,6 +16,9 @@ struct TaskListView: View {
     @FocusState private var isListFocused: Bool
     @State private var confirmsEmptyTrash = false
     @State private var insertion: TaskListInsertion?
+    @State private var reorderFrames: [PersistentIdentifier: CGRect] = [:]
+    @Namespace private var reorderSpace
+    @GestureState private var handleDragID: PersistentIdentifier?
     @State private var draggedRow: (id: PersistentIdentifier, height: CGFloat)?
     @State private var trashSelection: Set<PersistentIdentifier> = []
 
@@ -270,43 +273,71 @@ struct TaskListView: View {
                 ForEach(Array(section.items.enumerated()), id: \.element.persistentModelID) { index, item in
                     let id = item.persistentModelID
                     let targetPlacement = insertion?.targetID == id ? insertion?.placement : nil
-                    VStack(spacing: 0) {
-                        TaskRowView(item: item,
-                                    isSelected: selectedID == id,
-                                    order: order,
-                                    roundsTop: id == topID,
-                                    roundsBottom: id == bottomID,
-                                    onReorderDrag: canReorder ? { height in
-                                        if draggedRow?.id != id { insertion = nil }
-                                        draggedRow = (id, height + 1)
-                                    } : nil)
-                        if id != bottomID {
-                            let hidesLine = id == selectedID || id == aboveSelectedID
-                            Rectangle().fill(hidesLine ? Color.clear : Theme.line).frame(height: 1)
-                        }
-                    }
-                    .modifier(TaskRowDropTarget(
-                        enabled: canReorder, targetID: id, insertion: $insertion,
-                        shift: CGFloat(preview?.shift(for: index) ?? 0) * rowHeight,
-                        hidesRow: preview?.sourceIndex == index,
-                        gap: preview.flatMap { preview in
-                            targetPlacement.map {
-                                TaskRowDropTarget.Gap(placement: $0, height: rowHeight, movesDown: preview.movesDown)
+                    let shift = CGFloat(preview?.shift(for: index) ?? 0) * rowHeight
+                    let hidesRow = preview?.sourceIndex == index
+                    TaskRowView(item: item,
+                                isSelected: selectedID == id,
+                                order: order,
+                                roundsTop: id == topID,
+                                roundsBottom: id == bottomID,
+                                previewShift: shift,
+                                showsReorderHandle: canReorder,
+                                hidesDuringReorder: hidesRow,
+                                onReorderDrag: canReorder ? { height in
+                                    if let height {
+                                        if draggedRow?.id != id || draggedRow?.height != height + 1 {
+                                            draggedRow = (id, height + 1)
+                                        }
+                                    } else if draggedRow?.id == id {
+                                        clearReorderPreview()
+                                    }
+                                } : nil)
+                        .modifier(TaskRowDropTarget(
+                            enabled: canReorder, targetID: id, insertion: $insertion,
+                            gap: preview.flatMap { preview in
+                                targetPlacement.map {
+                                    TaskRowDropTarget.Gap(placement: $0, height: rowHeight, movesDown: preview.movesDown)
+                                }
+                            },
+                            move: { source, placement in
+                                clearReorderPreview()
+                                guard isVisible, appState.sidebar == selection,
+                                      !appState.isEditingListTitle else { return }
+                                reorder(source, relativeTo: id, placement: placement)
                             }
-                        },
-                        move: { source, placement in
-                            clearReorderPreview()
-                            guard isVisible, appState.sidebar == selection,
-                                  !appState.isEditingListTitle else { return }
-                            reorder(source, relativeTo: id, placement: placement)
+                        ))
+                        .overlay(alignment: .trailing) {
+                            if canReorder {
+                                reorderHandle(for: id)
+                                    .visualEffect { content, _ in
+                                        content.opacity(hidesRow ? 0 : 1).offset(y: shift)
+                                    }
+                            }
                         }
-                    ))
-                    .id(id)
-                    .contextMenu {
-                        rowMenu(item, order: order, siblings: canReorder ? section.items : nil)
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(reorderSpace)) }) { frame in
+                            if canReorder { reorderFrames[id] = frame }
+                        }
+                        .onDisappear {
+                            reorderFrames[id] = nil
+                        }
+                        .id(id)
+                        .contextMenu {
+                            rowMenu(item, order: order, siblings: canReorder ? section.items : nil)
+                        }
+                        .transition(.opacity)
+                    if id != bottomID {
+                        let hidesLine = id == selectedID || id == aboveSelectedID || hidesRow
+                        Rectangle().fill(hidesLine ? Color.clear : Theme.line)
+                            .frame(height: 1)
+                            .visualEffect { content, _ in content.offset(y: shift) }
                     }
-                    .transition(.opacity)
                 }
+            }
+        }
+        .coordinateSpace(name: reorderSpace)
+        .onChange(of: handleDragID) { previous, current in
+            if current == nil, let previous, draggedRow?.id == previous {
+                clearReorderPreview()
             }
         }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: insertion)
@@ -320,6 +351,35 @@ struct TaskListView: View {
             RoundedRectangle(cornerRadius: Metrics.radiusCard).fill(Theme.card)
             RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line)
         }
+    }
+
+    private func reorderHandle(for id: PersistentIdentifier) -> some View {
+        Image(systemName: "line.3.horizontal")
+            .font(Typography.caption)
+            .foregroundStyle(Theme.subtle)
+            .frame(width: Metrics.s24, height: Metrics.s32)
+            .contentShape(Rectangle())
+            .help("끌어서 순서 변경")
+            .accessibilityHidden(true)
+            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named(reorderSpace))
+                .updating($handleDragID) { _, state, _ in state = id }
+                .onChanged { value in
+                    guard !appState.isEditingListTitle, let frame = reorderFrames[id] else { return }
+                    if draggedRow?.id != id { draggedRow = (id, frame.height + 1) }
+                    insertion = handleInsertion(at: value.location)
+                }
+                .onEnded { value in
+                    defer { clearReorderPreview() }
+                    guard draggedRow?.id == id, let target = handleInsertion(at: value.location) else { return }
+                    reorder(id, relativeTo: target.targetID, placement: target.placement)
+                })
+    }
+
+    private func handleInsertion(at point: CGPoint) -> TaskListInsertion? {
+        guard let (id, frame) = reorderFrames.first(where: { _, frame in
+            frame.insetBy(dx: 0, dy: -0.5).contains(point)
+        }) else { return nil }
+        return TaskListInsertion(targetID: id, placement: point.y < frame.midY ? .before : .after)
     }
 
     private func reorderPreview(for items: [TodoItem]) -> TaskReorderPreview? {

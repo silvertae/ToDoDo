@@ -12,8 +12,6 @@ struct TaskRowDropTarget: ViewModifier {
     let enabled: Bool
     let targetID: PersistentIdentifier
     @Binding var insertion: TaskListInsertion?
-    let shift: CGFloat
-    let hidesRow: Bool
     let gap: Gap?
     let move: @MainActor (PersistentIdentifier, TaskReorder.Placement) -> Void
     @State private var rowHeight: CGFloat = 0
@@ -27,10 +25,6 @@ struct TaskRowDropTarget: ViewModifier {
     func body(content: Content) -> some View {
         if enabled {
             content
-                .visualEffect { content, _ in
-                    content.opacity(hidesRow ? 0 : 1).offset(y: shift)
-                }
-            .contentShape(Rectangle())
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { rowHeight = $0 }
             .onDrop(of: [.plainText], delegate: Target(
                 id: targetID, height: rowHeight, insertion: $insertion, move: move
@@ -44,6 +38,13 @@ struct TaskRowDropTarget: ViewModifier {
                         .padding(.vertical, 2)
                         .frame(height: gap.height)
                         .offset(y: (gap.placement == .after ? rowHeight : 0) - (gap.movesDown ? gap.height : 0))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                } else if insertion?.targetID == targetID {
+                    Rectangle().fill(Theme.accent)
+                        .frame(height: 2)
+                        .padding(.horizontal, Metrics.s16)
+                        .offset(y: insertion?.placement == .after ? rowHeight - 2 : 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
