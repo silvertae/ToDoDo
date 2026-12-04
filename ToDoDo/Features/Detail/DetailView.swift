@@ -26,7 +26,7 @@ struct DetailView: View {
     }
 }
 
-/// 선택된 할 일의 내용. 제목·메모·날짜·중요도·태그·고정·그룹·하위 할 일 모두 편집 가능.
+/// 선택된 할 일의 내용. 제목·메모·날짜·태그·고정·그룹·하위 할 일 모두 편집 가능.
 private struct DetailContent: View {
     // @Bindable: 모델 속성에 $item.title 같은 바인딩(양방향 연결)을 만들 수 있게 한다.
     @Bindable var item: TodoItem
@@ -56,9 +56,8 @@ private struct DetailContent: View {
             .padding(.top, Metrics.s32)
             .padding(.bottom, Metrics.s24)
         }
-        // 중요도·고정·그룹·날짜가 바뀌면 바로 저장한다 (태그·하위 할 일과 같은 방식).
+        // 고정·그룹·날짜가 바뀌면 바로 저장한다 (태그·하위 할 일과 같은 방식).
         // .onChange(of:): 값이 바뀔 때마다 실행. 값 비교가 되는 타입이어야 한다.
-        .onChange(of: item.priority) { _, _ in save() }
         .onChange(of: item.isPinned) { _, _ in save() }
         .onChange(of: item.group) { _, _ in save() }
         .onChange(of: item.whenDate) { _, _ in save() }
@@ -189,7 +188,6 @@ private struct DetailContent: View {
                 )
                 .fontWeight(item.deadline == nil ? .regular : .medium)
             }
-            field("중요도", alignment: .top) { PriorityPicker(priority: $item.priority) }
             // 칩이 여러 줄로 늘어날 수 있어 라벨을 위쪽에 맞춘다
             field("태그", alignment: .top) {
                 TagEditor(item: item)

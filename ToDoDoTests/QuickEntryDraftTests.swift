@@ -26,7 +26,6 @@ struct QuickEntryDraftTests {
         draft.notes = "서버 A"
         draft.whenDate = day(2026, 12, 3, hour: 15)
         draft.deadline = day(2026, 12, 5, hour: 9)
-        draft.priority = .high
         draft.groupID = g.persistentModelID
         draft.tagText = "배포"
         let item = try #require(try draft.save(groups: [g], calendar: testCalendar, in: context))
@@ -34,7 +33,7 @@ struct QuickEntryDraftTests {
         #expect(item.notes == "서버 A")
         #expect(item.whenDate == day(2026, 12, 3, hour: 0))
         #expect(item.deadline == day(2026, 12, 5, hour: 0))
-        #expect(item.priority == .high)
+        #expect(item.priority == .none)
         #expect(item.group === g)
         #expect(item.tags?.map(\.name) == ["배포"])
         #expect(item.completedAt == nil)

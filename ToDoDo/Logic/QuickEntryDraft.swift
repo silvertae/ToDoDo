@@ -8,7 +8,6 @@ struct QuickEntryDraft: Equatable {
     var notes = ""
     var whenDate: Date?
     var deadline: Date?
-    var priority: Priority = .none
     var groupID: PersistentIdentifier?  // 그룹 객체 대신 ID만 들고 있다
     var tagText = ""  // 쉼표로 구분한 태그 입력 그대로
 
@@ -31,7 +30,6 @@ struct QuickEntryDraft: Equatable {
         item.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         item.whenDate = whenDate.map { DayNormalizer.startOfDay($0, calendar: calendar) }
         item.deadline = deadline.map { DayNormalizer.startOfDay($0, calendar: calendar) }
-        item.priority = priority
         // 그룹이 그 사이 지워졌으면 목록에 없으므로 미분류(nil)가 된다.
         item.group = groupID.flatMap { id in groups.first { $0.persistentModelID == id } }
         var createdTags: [TodoTag] = []

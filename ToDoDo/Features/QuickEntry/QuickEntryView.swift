@@ -103,7 +103,7 @@ struct QuickEntryView: View {
             .onSubmit(submit)
     }
 
-    /// 날짜·그룹 한 줄, 중요도·태그 한 줄. (520 너비에 모두 한 줄로 넣으면 태그 칸이 사라져 둘로 나눴다)
+    /// 날짜·그룹과 태그 입력을 두 줄에 배치한다.
     private var controls: some View {
         VStack(alignment: .leading, spacing: Metrics.s8) {
             HStack(spacing: Metrics.s16) {
@@ -120,15 +120,11 @@ struct QuickEntryView: View {
                 Spacer(minLength: 0)
                 GroupPickerButton(group: groupBinding, groups: groups, isPresented: $isGroupPickerPresented)
             }
-            HStack(spacing: Metrics.s16) {
-                PriorityPicker(priority: $draft.priority)
-                    .fixedSize()
-                TextField("태그, 쉼표로 구분", text: $draft.tagText)
-                    .textFieldStyle(.plain)
-                    .font(Typography.sidebarItem)
-                    .foregroundStyle(Theme.ink)
-                    .onSubmit(submit)
-            }
+            TextField("태그, 쉼표로 구분", text: $draft.tagText)
+                .textFieldStyle(.plain)
+                .font(Typography.sidebarItem)
+                .foregroundStyle(Theme.ink)
+                .onSubmit(submit)
         }
     }
 
