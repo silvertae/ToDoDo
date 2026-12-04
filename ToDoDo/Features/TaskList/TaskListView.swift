@@ -15,6 +15,7 @@ struct TaskListView: View {
     /// 목록이 키보드 포커스를 가졌는지. @FocusState: 포커스를 읽고 바꿀 수 있는 상태.
     @FocusState private var isListFocused: Bool
     @State private var confirmsEmptyTrash = false
+    @State private var trashSelection: Set<PersistentIdentifier> = []
 
     private var isTrash: Bool { appState.sidebar == .smart(.trash) }
 
@@ -27,6 +28,16 @@ struct TaskListView: View {
         let trashed = isTrash ? sections.flatMap(\.items) : []
         VStack(alignment: .leading, spacing: 0) {
             header(trashCount: trashed.count)
+            if !trashed.isEmpty {
+                let selected = trashed.filter { trashSelection.contains($0.persistentModelID) }
+                Button(selected.isEmpty ? "선택한 할 일 복원" : "선택한 할 일 \(selected.count)개 복원") {
+                    appState.restore(selected, in: modelContext)
+                }
+                .disabled(selected.isEmpty)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, Metrics.s32)
+                .padding(.bottom, Metrics.s8)
+            }
             // ScrollViewReader: 안쪽 뷰의 id로 scrollTo(id)를 부를 수 있게 해 준다.
             ScrollViewReader { proxy in
                 ScrollView {
@@ -101,11 +112,15 @@ struct TaskListView: View {
         .onChange(of: appState.listFocusRequest) {
             isListFocused = isVisible
         }
+        .onChange(of: trashed.map(\.persistentModelID)) { _, ids in
+            trashSelection.formIntersection(ids)
+        }
         .onChange(of: isVisible) { if !isVisible { isListFocused = false } }
         // 목록(사이드바)이 바뀌면 새 목록에 보이지 않는 선택을 푼다 (⌘1~4·사이드바 클릭·그룹 만들기/지우기 모두).
         // onChange 안의 order는 새 목록으로 다시 그린 이번 body의 값이다.
         // 제목 편집 상태는 여기서 건드리지 않는다: 편집하던 줄이 사라지면 그 줄의 onDisappear가 제목을 저장하고 편집을 끝낸다.
         .onChange(of: appState.sidebar) {
+            trashSelection.removeAll()
             let kept = KeyboardNavigation.selectionAfterListChange(appState.selectedItemID, in: order)
             if kept != appState.selectedItemID { appState.selectedItemID = kept }  // 바뀔 때만 써서 불필요한 다시 그리기를 막는다
         }
@@ -182,7 +197,17 @@ struct TaskListView: View {
     private func trashCard(_ items: [TodoItem]) -> some View {
         LazyVStack(spacing: 0) {
             ForEach(items) { item in
+                let id = item.persistentModelID
                 HStack(spacing: Metrics.s12) {
+                    Toggle("\(item.displayTitle) 선택", isOn: Binding(
+                        get: { trashSelection.contains(id) },
+                        set: { selected in
+                            if selected { trashSelection.insert(id) }
+                            else { trashSelection.remove(id) }
+                        }
+                    ))
+                    .toggleStyle(.checkbox)
+                    .labelsHidden()
                     VStack(alignment: .leading, spacing: Metrics.s4) {
                         Text(item.displayTitle)
                             .font(Typography.taskTitle)
@@ -195,7 +220,7 @@ struct TaskListView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    Button("복원") { appState.restore(item, in: modelContext) }
+                    Button("복원") { appState.restore([item], in: modelContext) }
                         .accessibilityLabel("\(item.displayTitle) 복원")
                 }
                 .padding(.horizontal, Metrics.s16)

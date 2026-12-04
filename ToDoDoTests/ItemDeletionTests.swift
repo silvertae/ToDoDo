@@ -26,7 +26,7 @@ struct ItemDeletionTests {
         #expect(rules.items(for: .trash, from: [item]) == [item])
         #expect(rules.items(for: .logbook, from: [item]).isEmpty)
         #expect(SearchMatcher.items(matching: "복원", in: [item]).isEmpty)
-        #expect(ItemDeletion.restore(item, in: context))
+        #expect(ItemDeletion.restore([item], in: context))
         #expect(item.persistentModelID == id)
         #expect(item.group === group)
         #expect(item.tags == [tag])
@@ -57,6 +57,31 @@ struct ItemDeletionTests {
         #expect(try context.fetchCount(FetchDescriptor<Subtask>()) == 0)
     }
 
+    @Test func 선택한_항목만_한_번에_복원하고_저장이_실패하면_모두_남긴다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let items = (0..<3).map { _ in TodoItem() }
+        for item in items { context.insert(item) }
+        try context.save()
+        for (index, item) in items.enumerated() {
+            #expect(ItemDeletion.moveToTrash(item, at: Date(timeIntervalSince1970: Double(index)), in: context))
+        }
+
+        let selected = [items[0], items[2]]
+        let deletionDates = items.map(\.deletedAt)
+        #expect(!ItemDeletion.restore(selected, in: context, commit: failingCommit))
+        #expect(items.map(\.deletedAt) == deletionDates)
+
+        var saves = 0
+        #expect(ItemDeletion.restore(selected, in: context, commit: {
+            saves += 1
+            try $0.save()
+        }))
+        #expect(saves == 1)
+        let persisted = try ModelContext(container).fetch(FetchDescriptor<TodoItem>())
+        #expect(persisted.filter { $0.deletedAt != nil }.map(\.persistentModelID) == [items[1].persistentModelID])
+    }
+
     @Test func 저장_실패_후_자동_저장이_삭제를_확정하지_않는다() throws {
         let container = try AppSchema.makeContainer(inMemory: true)
         let context = container.mainContext
@@ -67,7 +92,7 @@ struct ItemDeletionTests {
         #expect(!ItemDeletion.moveToTrash(item, in: context, commit: failingCommit))
         #expect(item.deletedAt == nil)
         #expect(ItemDeletion.moveToTrash(item, in: context))
-        #expect(!ItemDeletion.restore(item, in: context, commit: failingCommit))
+        #expect(!ItemDeletion.restore([item], in: context, commit: failingCommit))
         #expect(item.deletedAt != nil)
         #expect(!ItemDeletion.emptyTrash(in: context, commit: failingCommit))
         try context.save()

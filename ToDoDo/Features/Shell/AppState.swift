@@ -170,9 +170,12 @@ final class AppState {
         undoToastSerial &+= 1
     }
 
-    func restore(_ item: TodoItem, in context: ModelContext) {
-        guard ItemDeletion.restore(item, in: context, commit: commit) else { return }
-        if undoToast == .deleted(itemID: item.persistentModelID) { undoToast = nil }
+    func restore(_ items: [TodoItem], in context: ModelContext) {
+        guard ItemDeletion.restore(items, in: context, commit: commit) else { return }
+        if case .deleted(let id) = undoToast,
+           items.contains(where: { $0.persistentModelID == id }) {
+            undoToast = nil
+        }
     }
 
     func emptyTrash(in context: ModelContext) {
@@ -193,7 +196,7 @@ final class AppState {
             }
         case .deleted(let itemID):
             if let item = findItem(itemID, in: context),
-               ItemDeletion.restore(item, in: context, commit: commit) {
+               ItemDeletion.restore([item], in: context, commit: commit) {
                 selectedItemID = itemID
             }
         case .saveFailed, nil:

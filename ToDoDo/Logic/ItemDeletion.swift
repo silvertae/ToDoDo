@@ -12,12 +12,13 @@ enum ItemDeletion {
         return false
     }
 
-    static func restore(_ item: TodoItem, in context: ModelContext,
+    static func restore(_ items: [TodoItem], in context: ModelContext,
                         commit: Persistence.Commit = Persistence.commit) -> Bool {
-        guard let date = item.deletedAt else { return false }
-        item.deletedAt = nil
+        let previous = items.compactMap { item in item.deletedAt.map { (item: item, date: $0) } }
+        guard !previous.isEmpty else { return false }
+        for (item, _) in previous { item.deletedAt = nil }
         if Persistence.save(context, commit: commit) { return true }
-        item.deletedAt = date
+        for (item, date) in previous { item.deletedAt = date }
         return false
     }
 
