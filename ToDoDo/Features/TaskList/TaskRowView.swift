@@ -12,6 +12,8 @@ struct TaskRowView: View {
     var roundsTop = false
     /// 카드의 맨 아래 줄이면 true: 선택 모양의 아래쪽 두 모서리를 둥글게 한다
     var roundsBottom = false
+    var onReorderDrag: ((CGFloat) -> Void)?
+    @State private var rowHeight: CGFloat = 0
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -72,7 +74,9 @@ struct TaskRowView: View {
         .contentShape(Rectangle())
         .onTapGesture { select() }
         // 편집 중에는 끌기를 붙이지 않아 글자 칸 안에서 끌어 글자를 고를 수 있게 한다.
-        .draggableUnlessEditing(!isEditingTitle, payload: ItemDrag.payload(for: item)) { dragPreview }
+        .modifier(TaskRowDragSource(isEditing: isEditingTitle, item: item, height: rowHeight,
+                                    onReorderDrag: onReorderDrag, preview: { dragPreview }))
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { rowHeight = $0 }
     }
 
     // MARK: - 제목 (보기·편집)
@@ -215,17 +219,27 @@ struct TaskRowView: View {
     }
 }
 
-private extension View {
-    /// 조건이 참일 때만 .draggable을 붙인다.
-    /// @ViewBuilder 안의 if/else: 조건에 따라 서로 다른 뷰를 돌려줄 수 있다.
-    @ViewBuilder
-    func draggableUnlessEditing<Preview: View>(_ enabled: Bool, payload: String,
-                                               @ViewBuilder preview: () -> Preview) -> some View {
-        if enabled {
-            draggable(payload, preview: preview)
+private struct TaskRowDragSource<Preview: View>: ViewModifier {
+    let isEditing: Bool
+    let item: TodoItem
+    let height: CGFloat
+    let onReorderDrag: ((CGFloat) -> Void)?
+    @ViewBuilder let preview: () -> Preview
+
+    func body(content: Content) -> some View {
+        if isEditing {
+            content
         } else {
-            self
+            content.draggable(payload(), preview: preview)
         }
+    }
+
+    private func payload() -> String {
+        if let onReorderDrag {
+            // draggable이 페이로드를 요청할 때 원본 행을 기록한다.
+            DispatchQueue.main.async { onReorderDrag(height) }
+        }
+        return ItemDrag.payload(for: item)
     }
 }
 

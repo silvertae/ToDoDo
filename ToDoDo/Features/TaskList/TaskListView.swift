@@ -16,6 +16,7 @@ struct TaskListView: View {
     @FocusState private var isListFocused: Bool
     @State private var confirmsEmptyTrash = false
     @State private var insertion: TaskListInsertion?
+    @State private var draggedRow: (id: PersistentIdentifier, height: CGFloat)?
     @State private var trashSelection: Set<PersistentIdentifier> = []
 
     private var isTrash: Bool { appState.sidebar == .smart(.trash) }
@@ -119,14 +120,14 @@ struct TaskListView: View {
         .onChange(of: isVisible) {
             if !isVisible {
                 isListFocused = false
-                insertion = nil
+                clearReorderPreview()
             }
         }
         // 목록(사이드바)이 바뀌면 새 목록에 보이지 않는 선택을 푼다 (⌘1~4·사이드바 클릭·그룹 만들기/지우기 모두).
         // onChange 안의 order는 새 목록으로 다시 그린 이번 body의 값이다.
         // 제목 편집 상태는 여기서 건드리지 않는다: 편집하던 줄이 사라지면 그 줄의 onDisappear가 제목을 저장하고 편집을 끝낸다.
         .onChange(of: appState.sidebar) {
-            insertion = nil
+            clearReorderPreview()
             trashSelection.removeAll()
             let kept = KeyboardNavigation.selectionAfterListChange(appState.selectedItemID, in: order)
             if kept != appState.selectedItemID { appState.selectedItemID = kept }  // 바뀔 때만 써서 불필요한 다시 그리기를 막는다
@@ -264,36 +265,51 @@ struct TaskListView: View {
                         .padding(.top, Metrics.s12)
                         .padding(.bottom, Metrics.s4)
                 }
-                ForEach(section.items) { item in
+                let preview = reorderPreview(for: section.items)
+                let rowHeight = draggedRow?.height ?? 0
+                ForEach(Array(section.items.enumerated()), id: \.element.persistentModelID) { index, item in
                     let id = item.persistentModelID
-                    TaskRowView(item: item,
-                                isSelected: appState.selectedItemID == id,
-                                order: order,
-                                roundsTop: id == topID,
-                                roundsBottom: id == bottomID)
-                        .modifier(TaskRowDropTarget(
-                            enabled: canReorder, targetID: id, insertion: $insertion,
-                            move: { source, placement in
-                                guard isVisible, appState.sidebar == selection,
-                                      !appState.isEditingListTitle else { return }
-                                reorder(source, relativeTo: id, placement: placement)
-                            }
-                        ))
-                        .id(id)  // scrollTo가 찾을 이름표
-                        .contextMenu {
-                            rowMenu(item, order: order, siblings: canReorder ? section.items : nil)
+                    let targetPlacement = insertion?.targetID == id ? insertion?.placement : nil
+                    VStack(spacing: 0) {
+                        TaskRowView(item: item,
+                                    isSelected: selectedID == id,
+                                    order: order,
+                                    roundsTop: id == topID,
+                                    roundsBottom: id == bottomID,
+                                    onReorderDrag: canReorder ? { height in
+                                        if draggedRow?.id != id { insertion = nil }
+                                        draggedRow = (id, height + 1)
+                                    } : nil)
+                        if id != bottomID {
+                            let hidesLine = id == selectedID || id == aboveSelectedID
+                            Rectangle().fill(hidesLine ? Color.clear : Theme.line).frame(height: 1)
                         }
-                        // 줄이 빠질 때(완료 등)는 서서히 사라진다. 높이 변화는 withAnimation이 맡는다.
-                        .transition(.opacity)
-                    // 줄 사이 구분선. 맨 아래 줄 뒤에는 카드 테두리가 있으니 그리지 않는다.
-                    if id != bottomID {
-                        // 숨길 때도 1pt 자리는 남겨 선택이 움직일 때 줄 높이가 흔들리지 않게 한다.
-                        let hidesLine = id == selectedID || id == aboveSelectedID
-                        Rectangle().fill(hidesLine ? Color.clear : Theme.line).frame(height: 1)
                     }
+                    .modifier(TaskRowDropTarget(
+                        enabled: canReorder, targetID: id, insertion: $insertion,
+                        shift: CGFloat(preview?.shift(for: index) ?? 0) * rowHeight,
+                        hidesRow: preview?.sourceIndex == index,
+                        gap: preview.flatMap { preview in
+                            targetPlacement.map {
+                                TaskRowDropTarget.Gap(placement: $0, height: rowHeight, movesDown: preview.movesDown)
+                            }
+                        },
+                        move: { source, placement in
+                            clearReorderPreview()
+                            guard isVisible, appState.sidebar == selection,
+                                  !appState.isEditingListTitle else { return }
+                            reorder(source, relativeTo: id, placement: placement)
+                        }
+                    ))
+                    .id(id)
+                    .contextMenu {
+                        rowMenu(item, order: order, siblings: canReorder ? section.items : nil)
+                    }
+                    .transition(.opacity)
                 }
             }
         }
+        .animation(Motion.standard(reduceMotion: reduceMotion), value: insertion)
         // 줄들은 카드 가장자리까지 닿는다. clipShape: 카드 모서리 밖으로 나가는 줄 배경을 잘라 낸다.
         .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusCard))
         // 카드 바탕과 회색 테두리는 줄들 "아래"(background)에 깐다.
@@ -304,6 +320,19 @@ struct TaskListView: View {
             RoundedRectangle(cornerRadius: Metrics.radiusCard).fill(Theme.card)
             RoundedRectangle(cornerRadius: Metrics.radiusCard).strokeBorder(Theme.line)
         }
+    }
+
+    private func reorderPreview(for items: [TodoItem]) -> TaskReorderPreview? {
+        guard let draggedRow, let insertion,
+              let source = items.firstIndex(where: { $0.persistentModelID == draggedRow.id }),
+              let target = items.firstIndex(where: { $0.persistentModelID == insertion.targetID }),
+              items[source].isPinned == items[target].isPinned else { return nil }
+        return TaskReorderPreview(sourceIndex: source, targetIndex: target, placement: insertion.placement)
+    }
+
+    private func clearReorderPreview() {
+        insertion = nil
+        draggedRow = nil
     }
 
     /// 화면에서 이 줄 바로 위에 붙은 할 일 줄. 사이에 구역 제목이 있거나 맨 위 줄이면 nil.

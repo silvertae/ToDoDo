@@ -7,34 +7,50 @@ struct TaskListInsertion: Equatable {
     let placement: TaskReorder.Placement
 }
 
-/// 행 높이를 바꾸지 않고 포인터가 있는 쪽 가장자리에 삽입선을 그린다.
+/// 드롭 영역의 위치는 유지하고, 행과 빈자리만 화면에서 이동한다.
 struct TaskRowDropTarget: ViewModifier {
     let enabled: Bool
     let targetID: PersistentIdentifier
     @Binding var insertion: TaskListInsertion?
+    let shift: CGFloat
+    let hidesRow: Bool
+    let gap: Gap?
     let move: @MainActor (PersistentIdentifier, TaskReorder.Placement) -> Void
     @State private var rowHeight: CGFloat = 0
+
+    struct Gap {
+        let placement: TaskReorder.Placement
+        let height: CGFloat
+        let movesDown: Bool
+    }
 
     func body(content: Content) -> some View {
         if enabled {
             content
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { rowHeight = $0 }
-                .onDrop(of: [.plainText], delegate: Target(
-                    id: targetID, height: rowHeight, insertion: $insertion, move: move
-                ))
-                .overlay(alignment: insertion?.placement == .before ? .top : .bottom) {
-                    if insertion?.targetID == targetID {
-                        Rectangle()
-                            .fill(Theme.accent)
-                            .frame(height: 2)
-                            .padding(.horizontal, Metrics.s16)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                .visualEffect { content, _ in
+                    content.opacity(hidesRow ? 0 : 1).offset(y: shift)
                 }
-                .onDisappear {
-                    if insertion?.targetID == targetID { insertion = nil }
+            .contentShape(Rectangle())
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { rowHeight = $0 }
+            .onDrop(of: [.plainText], delegate: Target(
+                id: targetID, height: rowHeight, insertion: $insertion, move: move
+            ))
+            .overlay(alignment: .top) {
+                if let gap {
+                    let shape = RoundedRectangle(cornerRadius: Metrics.radiusControl)
+                    shape.fill(Theme.accent.opacity(0.10))
+                        .overlay { shape.strokeBorder(Theme.focusRing, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+                        .padding(.horizontal, Metrics.s8)
+                        .padding(.vertical, 2)
+                        .frame(height: gap.height)
+                        .offset(y: (gap.placement == .after ? rowHeight : 0) - (gap.movesDown ? gap.height : 0))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
+            }
+            .onDisappear {
+                if insertion?.targetID == targetID { insertion = nil }
+            }
         } else {
             content
         }
