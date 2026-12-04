@@ -7,13 +7,8 @@ set -euo pipefail
 # 저장소 루트로 이동 (스크립트 위치 기준)
 cd "$(dirname "$0")/.."
 
-# 1. 버전 읽기 (MARKETING_VERSION)
-VERSION=$(xcodebuild -scheme ToDoDo -configuration Release -showBuildSettings 2>/dev/null \
-  | awk -F' = ' '/^ *MARKETING_VERSION = /{ if (v=="") v=$2 } END { print v }')
-if [ -z "$VERSION" ]; then
-  echo "MARKETING_VERSION을 읽지 못했습니다." >&2
-  exit 1
-fi
+# 1. 배포 버전은 파일명과 앱의 마케팅 버전에 함께 적용한다.
+VERSION=1.1
 echo "버전: $VERSION"
 
 # 2. archive (Developer Program 미가입이라 로컬 서명 '-'로 고정)
@@ -23,6 +18,7 @@ xcodebuild archive \
   -configuration Release \
   -destination 'generic/platform=macOS' \
   -archivePath build/Release/ToDoDo.xcarchive \
+  MARKETING_VERSION="$VERSION" \
   CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
 
 # 3. Xcode의 "Copy App"과 같은 일: .app을 staging 폴더에 복사하고 /Applications 바로가기 추가
