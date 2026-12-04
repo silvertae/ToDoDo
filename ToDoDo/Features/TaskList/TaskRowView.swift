@@ -1,7 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// 목록의 할 일 한 줄: 체크 원 · 중요도 막대 · 제목/그룹·태그 · 하위 진행률 · 마감 문구.
+/// 목록의 할 일 한 줄: 체크 원 · 제목/그룹·태그 · 고정 아이콘 · 하위 진행률 · 마감 문구.
 struct TaskRowView: View {
     let item: TodoItem
     /// 부모가 계산해 넘긴다 (줄이 selectedItemID를 직접 읽으면 클릭마다 모든 줄이 다시 그려진다)
@@ -28,7 +28,6 @@ struct TaskRowView: View {
     var body: some View {
         HStack(spacing: Metrics.s12) {
             checkCircle
-            PriorityBars(priority: item.priority)
             VStack(alignment: .leading, spacing: Metrics.s4) {
                 if isEditingTitle {
                     titleField
@@ -38,6 +37,12 @@ struct TaskRowView: View {
                 metaLine
             }
             Spacer(minLength: Metrics.s8)
+            if item.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(Typography.caption)
+                    .foregroundStyle(Theme.subtle)
+                    .accessibilityLabel("상단 고정됨")
+            }
             let progress = item.subtaskProgress
             if progress.total > 0 {
                 Text("\(progress.done)/\(progress.total)")
