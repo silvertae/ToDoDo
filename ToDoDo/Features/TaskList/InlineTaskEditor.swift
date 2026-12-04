@@ -6,6 +6,7 @@ struct InlineTaskEditor: Equatable {
     let list: SidebarSelection
     let focusesTitle: Bool
     let revealsRow: Bool
+    var startsCompact = false
 
     func isCurrent(selection: PersistentIdentifier?, list: SidebarSelection, visibleOrder: [PersistentIdentifier]) -> Bool {
         selection == itemID && list == self.list && visibleOrder.contains(itemID)

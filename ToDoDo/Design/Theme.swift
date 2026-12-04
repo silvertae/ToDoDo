@@ -7,6 +7,7 @@ enum Theme {
     static let side = Color(light: 0xF5F6F6, dark: 0x0F1011)
     static let panel = Color(light: 0xF6F7F7, dark: 0x0F1011)
     static let card = Color(light: 0xFFFFFF, dark: 0x0F1011)
+    static let editorSurface = Color(light: 0xFFFFFF, dark: 0x252832)
     static let raise = Color(light: 0xF5F6F6, dark: 0x141516)
     static let sel = Color(light: 0xEBECF0, dark: 0x18191A)
     static let pop = Color(light: 0xFFFFFF, dark: 0x18191A)

@@ -31,9 +31,23 @@ struct TaskRowView: View {
             if let editor {
                 HStack(alignment: .top, spacing: Metrics.s12) {
                     checkCircle.padding(.top, Metrics.s4)
-                    DetailView(item: item, focusTitle: editor.focusesTitle, onClose: onCollapse)
+                    DetailView(item: item, focusTitle: editor.focusesTitle,
+                               startsCompact: editor.startsCompact, onClose: onCollapse)
                 }
                 .padding(Metrics.s16)
+                .background {
+                    RoundedRectangle(cornerRadius: Metrics.radiusCard)
+                        .fill(LinearGradient(colors: [Theme.editorSurface, Theme.raise],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .shadow(color: .black.opacity(0.32), radius: 9, x: 0, y: 4)
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: Metrics.radiusCard)
+                        .strokeBorder(Theme.line2, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .padding(.horizontal, Metrics.s8)
+                .padding(.vertical, Metrics.s12)
                 .transition(reduceMotion ? .identity : .opacity)
             } else {
                 summary
@@ -56,9 +70,9 @@ struct TaskRowView: View {
                     .transition(reduceMotion ? .identity : .opacity)
             }
         }
-        .background(isSelected ? Theme.raise : Color.clear, in: selectionShape)
+        .background(isSelected && editor == nil ? Theme.raise : Color.clear, in: selectionShape)
         .overlay {
-            if isSelected {
+            if isSelected && editor == nil {
                 selectionShape.strokeBorder(Theme.focusRing, lineWidth: 2)
                     .allowsHitTesting(false)
             }

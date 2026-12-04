@@ -113,7 +113,7 @@ struct TaskListView: View {
         .onChange(of: appState.titleEditRequestID, initial: true) { _, id in
             guard let id else { return }
             appState.titleEditRequestID = nil
-            if id == appState.selectedItemID { openEditor(for: id, revealsRow: true) }
+            if id == appState.selectedItemID { openEditor(for: id, revealsRow: true, startsCompact: true) }
         }
         // 보이는 줄 순서를 AppState에 알려 메뉴 단축키가 보이는 할 일에만 켜지게 한다.
         // initial: true — 처음 나타날 때도 한 번 맞춘다. 순서가 바뀔 때만(완료·날짜 변경·자정 등) 다시 쓴다.
@@ -697,10 +697,11 @@ struct TaskListView: View {
 
     // MARK: - 키·메뉴 동작
 
-    private func openEditor(for id: PersistentIdentifier, revealsRow: Bool = false) {
+    private func openEditor(for id: PersistentIdentifier, revealsRow: Bool = false, startsCompact: Bool = false) {
         appState.detailPopover = nil
         appState.selectedItemID = id
-        inlineEditor = InlineTaskEditor(itemID: id, list: appState.sidebar, focusesTitle: true, revealsRow: revealsRow)
+        inlineEditor = InlineTaskEditor(itemID: id, list: appState.sidebar, focusesTitle: true,
+                                        revealsRow: revealsRow, startsCompact: startsCompact)
     }
 
     private func closeEditor(returnFocus: Bool = true) {

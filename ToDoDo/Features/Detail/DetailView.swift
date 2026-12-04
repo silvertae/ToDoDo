@@ -19,13 +19,37 @@ struct DetailView: View {
     @State private var titleDraft = ""
     /// "언제 할지" 팝오버가 열렸는지. 메뉴 단축키가 없어 이 화면 안에서만 기억한다.
     @State private var isWhenPopoverOpen = false
+    @State private var showsDetails = false
+
+    init(item: TodoItem, focusTitle: Bool, startsCompact: Bool = false, onClose: @escaping () -> Void) {
+        self.item = item
+        self.focusTitle = focusTitle
+        self.onClose = onClose
+        _showsDetails = State(initialValue: !startsCompact)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.s16) {
+        VStack(alignment: .leading, spacing: Metrics.s12) {
             titleBlock
-            fields
-            SubtaskEditor(item: item)
             notes
+            HStack {
+                GroupPickerButton(location: locationBinding, groups: groups, projects: projects,
+                                  isPresented: popoverBinding(.group),
+                                  onDone: { appState.requestListFocus() })
+                Spacer()
+                Button {
+                    withAnimation(Motion.standard(reduceMotion: reduceMotion)) { showsDetails.toggle() }
+                } label: {
+                    Label("세부사항", systemImage: showsDetails ? "chevron.up" : "slider.horizontal.3")
+                        .font(Typography.caption.weight(.medium))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityValue(showsDetails ? "펼침" : "접힘")
+            }
+            if showsDetails {
+                fields
+                SubtaskEditor(item: item)
+            }
         }
         // 고정·마감이 바뀌면 바로 저장한다.
         .onChange(of: item.isPinned) { _, _ in save() }
@@ -33,9 +57,15 @@ struct DetailView: View {
         .onChange(of: item.title) { _, newTitle in
             if !isEditingTitle { titleDraft = newTitle }
         }
-        .onAppear {
-            titleDraft = item.title
-            if focusTitle { titleFocused = true }
+        .onAppear { titleDraft = item.title }
+        .task {
+            guard focusTitle else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            titleFocused = true
+        }
+        .onChange(of: appState.detailPopover, initial: true) {
+            if appState.detailPopover == .deadline { showsDetails = true }
         }
         .onDisappear { finishTitleEditing() }
         .onExitCommand(perform: close)
@@ -122,9 +152,6 @@ struct DetailView: View {
                 .help("편집 접기 (Esc)")
                 .accessibilityLabel("편집 접기")
             }
-            GroupPickerButton(location: locationBinding, groups: groups, projects: projects,
-                              isPresented: popoverBinding(.group),
-                              onDone: { appState.requestListFocus() })
         }
     }
 
@@ -210,19 +237,12 @@ struct DetailView: View {
     }
 
     private var notes: some View {
-        VStack(alignment: .leading, spacing: Metrics.s8) {
-            SectionLabel(text: "메모")
-            TextEditor(text: $item.notes)
-                .font(Typography.sidebarItem)
-                .foregroundStyle(Theme.muted)
-                .lineSpacing(Metrics.s4)
-                .scrollContentBackground(.hidden)
-                .scrollIndicators(.never)  // TextEditor 기본 바탕을 지우고 아래 상자 색을 쓴다
-                .frame(minHeight: 80)
-                .padding(Metrics.s8)
-                .background(Theme.raise, in: RoundedRectangle(cornerRadius: Metrics.radiusControl))
-                .overlay(RoundedRectangle(cornerRadius: Metrics.radiusControl).strokeBorder(Theme.line))
-        }
+        TextField("메모", text: $item.notes, axis: .vertical)
+            .textFieldStyle(.plain)
+            .font(Typography.sidebarItem)
+            .foregroundStyle(Theme.muted)
+            .lineLimit(2...8)
+            .accessibilityLabel("메모")
     }
 }
 
