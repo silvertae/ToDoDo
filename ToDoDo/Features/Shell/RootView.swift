@@ -33,6 +33,7 @@ struct RootView: View {
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \TodoGroup.order) private var groups: [TodoGroup]
     @Query private var tags: [TodoTag]
@@ -58,6 +59,9 @@ struct RootView: View {
         .environment(appState)  // 하위 뷰들이 @Environment(AppState.self)로 꺼내 쓴다
         .preferredColorScheme(appearance.colorScheme)
         .focusedSceneValue(\.shellActions, actions)
+        .onChange(of: undoManager, initial: true) { _, manager in
+            appState.undoManager = manager
+        }
         // 그룹·태그가 늘거나 줄면, 선택한 그룹·태그가 사라졌는지 확인한다.
         .onChange(of: groups.count) {
             appState.validateSidebar(groups: groups, tags: tags)
