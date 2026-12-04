@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
     // 마감 알림 시각: 0시부터의 분(기본 540 = 오전 9시). 스케줄러도 같은 키를 읽는다.
     @AppStorage(DeadlineReminders.minutesKey) private var reminderMinutes = DeadlineReminders.defaultMinutes
+    @AppStorage(AutomationTask.allowedKey) private var allowsExternalTaskCreation = false
     @State private var notificationsDenied = false
     // @Environment(\.openURL): 뷰 안에서 URL을 여는 함수(JS의 window.open 비슷)
     @Environment(\.openURL) private var openURL
@@ -47,6 +48,15 @@ struct SettingsView: View {
                 }
             } header: {
                 Text("알림")
+            }
+
+            Section {
+                Toggle("외부 할 일 추가 허용", isOn: $allowsExternalTaskCreation)
+                Text("이 Mac의 단축어가 받은 편지함에 할 일을 추가할 수 있습니다.")
+                    .font(Typography.caption)
+                    .foregroundStyle(Theme.subtle)
+            } header: {
+                Text("자동화")
             }
 
             Section {
