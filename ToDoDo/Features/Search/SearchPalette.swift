@@ -65,10 +65,12 @@ struct SearchPalette: View {
     // MARK: - 카드
 
     private var card: some View {
-        VStack(spacing: 0) {
-            searchBar
-            Divider().overlay(Theme.line)
-            resultList
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                searchBar(scrollProxy: proxy)
+                Divider().overlay(Theme.line)
+                resultList
+            }
         }
         .background(Theme.pop)
         // 결과 수가 줄면 하이라이트가 범위를 벗어나지 않게 맞춘다.
@@ -80,7 +82,7 @@ struct SearchPalette: View {
         .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
     }
 
-    private var searchBar: some View {
+    private func searchBar(scrollProxy: ScrollViewProxy) -> some View {
         HStack(spacing: Metrics.s8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13))
@@ -97,11 +99,11 @@ struct SearchPalette: View {
                 .onSubmit { openHighlighted() }
                 // .onKeyPress: 텍스트 칸이 포커스를 가진 동안 ↑↓를 받는다 (칸 안의 커서 이동 대신 하이라이트 이동).
                 .onKeyPress(.upArrow) {
-                    highlighted = max(highlighted - 1, 0)
+                    moveHighlight(by: -1, scrollProxy: scrollProxy)
                     return .handled
                 }
                 .onKeyPress(.downArrow) {
-                    highlighted = min(highlighted + 1, max(results.entries.count - 1, 0))
+                    moveHighlight(by: 1, scrollProxy: scrollProxy)
                     return .handled
                 }
                 // .onExitCommand: macOS에서 Esc를 눌렀을 때 불린다.
@@ -115,35 +117,28 @@ struct SearchPalette: View {
     }
 
     private var resultList: some View {
-        let results = results  // body 한 번에 한 번만 계산
-        let entries = results.entries
-        return ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if !results.destinations.isEmpty {
-                        sectionLabel("이동")
-                        ForEach(Array(results.destinations.enumerated()), id: \.element) { offset, destination in
-                            destinationRow(destination, index: offset)
-                        }
-                    }
-                    if !results.items.isEmpty {
-                        sectionLabel("할 일")
-                        ForEach(Array(results.items.enumerated()), id: \.element.persistentModelID) { offset, item in
-                            itemRow(item, index: results.destinations.count + offset)
-                        }
+        let results = results
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if !results.destinations.isEmpty {
+                    sectionLabel("이동")
+                    ForEach(Array(results.destinations.enumerated()), id: \.element) { offset, destination in
+                        destinationRow(destination, index: offset)
                     }
                 }
-                .padding(Metrics.s4)
+                if !results.items.isEmpty {
+                    sectionLabel("할 일")
+                    ForEach(Array(results.items.enumerated()), id: \.element.persistentModelID) { offset, item in
+                        itemRow(item, index: results.destinations.count + offset)
+                    }
+                }
+                if results.destinations.isEmpty && results.items.isEmpty {
+                    sectionLabel("검색 결과 없음")
+                }
             }
-            .onChange(of: highlighted) { _, index in
-                // 키로 옮기면 하이라이트 줄이 보이게 스크롤한다.
-                guard entries.indices.contains(index) else { return }
-                proxy.scrollTo(entries[index].id)
-            }
+            .padding(Metrics.s4)
         }
         .frame(maxHeight: 400)
-        .fixedSize(horizontal: false, vertical: true)  // 내용이 적으면 그만큼만 차지한다
-        .animation(Motion.standard(reduceMotion: reduceMotion), value: entries.map(\.id))
     }
 
     // 사이드바 섹션 라벨과 같은 모양
@@ -252,6 +247,13 @@ struct SearchPalette: View {
     }
 
     // MARK: - 동작
+
+    private func moveHighlight(by step: Int, scrollProxy: ScrollViewProxy) {
+        let entries = results.entries
+        guard !entries.isEmpty else { return }
+        highlighted = min(max(highlighted + step, 0), entries.count - 1)
+        scrollProxy.scrollTo(entries[highlighted].id)
+    }
 
     private func compute(_ text: String) -> Results {
         let hasUnclassified = appState.rules.count(in: nil, from: items) > 0
