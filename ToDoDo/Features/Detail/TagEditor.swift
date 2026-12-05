@@ -22,6 +22,7 @@ struct TagEditor: View {
                     .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.9)))
             }
             TextField("태그 추가", text: $draft)
+                .focusedValue(\.isEditingTaskText, true)
                 .textFieldStyle(.plain)
                 .font(Typography.caption)
                 .foregroundStyle(Theme.ink)

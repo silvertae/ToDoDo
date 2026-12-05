@@ -26,6 +26,9 @@ struct TaskListView: View {
 
     private var isTrash: Bool { appState.sidebar == .smart(.trash) }
     private var isUpcoming: Bool { appState.sidebar == .smart(.upcoming) }
+    private var handlesListShortcuts: Bool {
+        isListFocused && !appState.isSearchPresented && !TaskShortcutFocus.isEditingText
+    }
 
     var body: some View {
         @Bindable var state = appState
@@ -162,37 +165,37 @@ struct TaskListView: View {
             // .handled는 키를 여기서 소비, .ignored는 다른 곳(메뉴 단축키 등)으로 넘긴다.
             // 목록 자체에 포커스가 있을 때만 처리해 카드 안의 입력칸과 버튼에 키가 전달되게 한다.
             .onKeyPress(.downArrow) {
-                guard isListFocused else { return .ignored }
+                guard handlesListShortcuts else { return .ignored }
                 return moveSelection(to: KeyboardNavigation.next(after: appState.selectedItemID, in: order), proxy: proxy)
             }
             .onKeyPress(.upArrow) {
-                guard isListFocused else { return .ignored }
+                guard handlesListShortcuts else { return .ignored }
                 return moveSelection(to: KeyboardNavigation.previous(before: appState.selectedItemID, in: order), proxy: proxy)
             }
             // phases: .down — 누르고 있어도 반복 입력은 받지 않는다(여러 개가 한꺼번에 완료되지 않게).
             // ↑↓는 반복을 허용해 누르고 있으면 계속 움직인다.
             .onKeyPress(.space, phases: .down) { _ in
-                guard isListFocused,
+                guard handlesListShortcuts,
                       !isTrash, let item = selectedItem(in: sections) else { return .ignored }
                 toggleComplete(item, order: order)
                 return .handled
             }
             // macOS의 Delete(⌫) 키는 KeyEquivalent.delete다. ⌘와 함께 눌렸을 때만 지운다.
             .onKeyPress(.delete, phases: .down) { press in
-                guard isListFocused,
+                guard handlesListShortcuts,
                       press.modifiers.contains(.command),
                       !isTrash, let item = selectedItem(in: sections) else { return .ignored }
                 delete(item, order: order)
                 return .handled
             }
             .onKeyPress(.return, phases: .down) { press in
-                guard isListFocused, press.modifiers.isEmpty, !appState.isSearchPresented,
+                guard handlesListShortcuts, press.modifiers.isEmpty,
                       !isTrash, let item = selectedItem(in: sections), editor == nil else { return .ignored }
                 openEditor(for: item.persistentModelID)
                 return .handled
             }
             .onKeyPress(.escape, phases: .down) { _ in
-                guard isListFocused, !appState.isSearchPresented, editor != nil else { return .ignored }
+                guard handlesListShortcuts, editor != nil else { return .ignored }
                 closeEditor()
                 return .handled
             }

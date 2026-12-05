@@ -128,6 +128,7 @@ struct DetailView: View {
                     .foregroundStyle(Theme.ink)
                     .accessibilityLabel("할 일 제목")
                     .focused($titleFocused)
+                    .focusedValue(\.isEditingTaskText, true)
                     // 한글 조합 중 ↩는 글자 확정이라 onSubmit이 불리지 않는다.
                     .onSubmit {
                         finishTitleEditing()
@@ -238,6 +239,7 @@ struct DetailView: View {
 
     private var notes: some View {
         TextField("메모", text: $item.notes, axis: .vertical)
+            .focusedValue(\.isEditingTaskText, true)
             .textFieldStyle(.plain)
             .font(Typography.sidebarItem)
             .foregroundStyle(Theme.muted)
