@@ -71,6 +71,7 @@ struct ToDoDoApp: App {
 struct ShellCommands: Commands {
     // @FocusedValue: 지금 앞에 있는 창의 RootView가 건넨 동작을 받는다. 창이 없으면 nil.
     @FocusedValue(\.shellActions) private var actions
+    @FocusedValue(\.isEditingTaskText) private var isEditingTaskText
 
     var body: some Commands {
         // 기본 "새로 만들기" 메뉴 항목을 새 할 일로 바꾼다.
@@ -105,21 +106,27 @@ struct ShellCommands: Commands {
         CommandGroup(replacing: .printItem) {}
         // CommandMenu: 메뉴 막대에 새 메뉴("할 일")를 하나 더 만든다.
         CommandMenu("할 일") {
-            Button("오늘로") { actions?.sendToToday() }
+            Button("오늘로") { performTaskCommand(actions?.sendToToday) }
                 .keyboardShortcut("t")
-                .disabled(!hasSelection)
-            Button("마감 정하기") { actions?.editDeadline() }
+                .disabled(!canPerformTaskCommand)
+            Button("마감 정하기") { performTaskCommand(actions?.editDeadline) }
                 .keyboardShortcut("d")
-                .disabled(!hasSelection)
-            Button(actions?.isPinned == true ? "고정 해제" : "고정") { actions?.togglePin() }
+                .disabled(!canPerformTaskCommand)
+            Button(actions?.isPinned == true ? "고정 해제" : "고정") { performTaskCommand(actions?.togglePin) }
                 .keyboardShortcut("p")
-                .disabled(!hasSelection)
-            Button("그룹 또는 프로젝트로 이동") { actions?.moveToGroup() }
+                .disabled(!canPerformTaskCommand)
+            Button("그룹 또는 프로젝트로 이동") { performTaskCommand(actions?.moveToGroup) }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
-                .disabled(!hasSelection)
+                .disabled(!canPerformTaskCommand)
         }
     }
 
-    /// 창이 없거나 선택된 할 일이 없으면 false
-    private var hasSelection: Bool { actions?.hasSelection ?? false }
+    private var canPerformTaskCommand: Bool {
+        actions?.hasSelection == true && isEditingTaskText != true
+    }
+
+    private func performTaskCommand(_ action: (() -> Void)?) {
+        guard canPerformTaskCommand, !TaskShortcutFocus.isEditingText else { return }
+        action?()
+    }
 }

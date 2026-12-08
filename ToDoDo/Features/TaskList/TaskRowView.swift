@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import SwiftData
 
@@ -22,6 +23,7 @@ struct TaskRowView: View {
     var onExpand: () -> Void = {}
     var onCollapse: () -> Void = {}
     @State private var rowHeight: CGFloat = 0
+    @State private var tapTracker = TaskRowTapTracker()
     @Environment(AppState.self) private var appState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,8 +33,7 @@ struct TaskRowView: View {
             if let editor {
                 HStack(alignment: .top, spacing: Metrics.s12) {
                     checkCircle.padding(.top, Metrics.s4)
-                    DetailView(item: item, focusTitle: editor.focusesTitle,
-                               startsCompact: editor.startsCompact, onClose: onCollapse)
+                    DetailView(item: item, focusTitle: editor.focusesTitle, onClose: onCollapse)
                 }
                 .padding(Metrics.s16)
                 .background {
@@ -52,10 +53,15 @@ struct TaskRowView: View {
             } else {
                 summary
                     .contentShape(Rectangle())
-                    .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { tap in
-                        switch tap {
-                        case .first: onExpand()
-                        case .second: onSelect()
+                    // 단일 탭 제스처로 첫 클릭은 지연 없이 바로 선택하고, 더블클릭 간격 안의 두 번째 클릭만 편집을 연다.
+                    .gesture(SpatialTapGesture().onEnded { value in
+                        switch tapTracker.registerTap(
+                            at: value.location,
+                            timestamp: ProcessInfo.processInfo.systemUptime,
+                            doubleClickInterval: NSEvent.doubleClickInterval
+                        ) {
+                        case .select: onSelect()
+                        case .expand: onExpand()
                         }
                     })
                     .accessibilityAction(named: Text("할 일 편집"), onExpand)
@@ -81,6 +87,12 @@ struct TaskRowView: View {
             content.opacity(reorderOpacity).offset(y: previewShift)
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { rowHeight = $0 }
+        .onChange(of: isSelected) { _, selected in
+            if !selected { tapTracker.reset() }
+        }
+        .onChange(of: editor != nil) { _, isEditing in
+            if isEditing { tapTracker.reset() }
+        }
     }
 
     private var summary: some View {

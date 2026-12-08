@@ -22,6 +22,7 @@ struct ShellActions {
 extension FocusedValues {
     // @Entry: 포커스된 창(scene)이 메뉴 명령에 값을 건네는 통로를 만든다.
     @Entry var shellActions: ShellActions?
+    @Entry var isEditingTaskText: Bool?
 }
 
 /// 사이드바와 할 일 목록. 편집 카드는 목록 안에서 열린다.
@@ -113,10 +114,8 @@ struct RootView: View {
             toggleAppearance: { appearance = appearance.toggled(current: colorScheme) },
             // 메뉴 활성 여부는 선택 ID만 본다. 실제 동작은 아래에서 fetch로 다시 확인한다.
             // 검색 창이 열려 있는 동안엔 뒤쪽 목록을 건드리지 않도록 비활성.
-            // 목록에서 제목을 고치는 중에도 비활성 (⌘T·⌘D·⌘P·⌘⇧M이 글자 칸 대신 할 일을 바꾸지 않게).
             // 선택한 할 일이 지금 목록에 보일 때만 켠다 (다른 목록으로 빠진 할 일을 단축키가 고치지 않게).
-            hasSelection: appState.isSelectionVisible && !appState.isSearchPresented
-                && !appState.isEditingListTitle,
+            hasSelection: appState.isSelectionVisible && !appState.isSearchPresented,
             sendToToday: {
                 guard let item = selectedItem() else { return }
                 withAnimation(Motion.standard(reduceMotion: reduceMotion)) {

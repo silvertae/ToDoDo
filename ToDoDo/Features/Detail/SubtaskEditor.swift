@@ -80,6 +80,7 @@ struct SubtaskEditor: View {
                 .font(Typography.sidebarItem)
                 .foregroundStyle(Theme.ink)
                 .focused($addFocused)
+                .focusedValue(\.isEditingTaskText, true)
                 .onSubmit { addSubtask() }
                 // 쓰던 글이 있는데 화면이 사라지면(다른 할 일 선택 등) 잃지 않게 추가한다.
                 // 커서만 빠져나갔을 때는 글을 그대로 둔다.
@@ -211,6 +212,7 @@ private struct SubtaskRow: View {
             .font(Typography.sidebarItem)
             .foregroundStyle(Theme.ink)
             .focused($titleFocused)
+            .focusedValue(\.isEditingTaskText, true)
             .onSubmit { isEditing = false }  // ↩ → 편집 끝 → onChange(of: isEditing)에서 확정
             // 커서가 빠져나가면(다른 곳 클릭) 편집 끝
             .onChange(of: titleFocused) { _, focused in

@@ -19,13 +19,13 @@ struct DetailView: View {
     @State private var titleDraft = ""
     /// "언제 할지" 팝오버가 열렸는지. 메뉴 단축키가 없어 이 화면 안에서만 기억한다.
     @State private var isWhenPopoverOpen = false
-    @State private var showsDetails = false
+    @State private var showsDetails: Bool
 
-    init(item: TodoItem, focusTitle: Bool, startsCompact: Bool = false, onClose: @escaping () -> Void) {
+    init(item: TodoItem, focusTitle: Bool, onClose: @escaping () -> Void) {
         self.item = item
         self.focusTitle = focusTitle
         self.onClose = onClose
-        _showsDetails = State(initialValue: !startsCompact)
+        _showsDetails = State(initialValue: InlineTaskEditor.showsDetailsInitially(for: item))
     }
 
     var body: some View {
@@ -128,6 +128,7 @@ struct DetailView: View {
                     .foregroundStyle(Theme.ink)
                     .accessibilityLabel("할 일 제목")
                     .focused($titleFocused)
+                    .focusedValue(\.isEditingTaskText, true)
                     // 한글 조합 중 ↩는 글자 확정이라 onSubmit이 불리지 않는다.
                     .onSubmit {
                         finishTitleEditing()
@@ -238,6 +239,7 @@ struct DetailView: View {
 
     private var notes: some View {
         TextField("메모", text: $item.notes, axis: .vertical)
+            .focusedValue(\.isEditingTaskText, true)
             .textFieldStyle(.plain)
             .font(Typography.sidebarItem)
             .foregroundStyle(Theme.muted)

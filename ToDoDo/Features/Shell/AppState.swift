@@ -120,7 +120,7 @@ final class AppState {
     /// ⌘K 검색 창이 떠 있는지.
     var isSearchPresented = false
     /// 가운데 목록에서 제목을 그 자리에서 고치는 중인 할 일. nil이면 편집 중 아님.
-    /// 편집 중에는 목록 단축키(Space·⌘⌫·↑↓)와 "할 일" 메뉴 단축키를 끈다.
+    /// 제목을 고치는 동안 목록에서 이 줄을 끌지 못하게 한다.
     var editingTitleItemID: PersistentIdentifier?
 
     var isEditingListTitle: Bool { editingTitleItemID != nil }
