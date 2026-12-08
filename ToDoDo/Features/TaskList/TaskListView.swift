@@ -96,6 +96,7 @@ struct TaskListView: View {
         // onChange 안의 order는 새 목록으로 다시 그린 이번 body의 값이다.
         .onChange(of: appState.sidebar) {
             clearReorderPreview()
+            reorderFrames.removeAll()
             selectedOccurrence = nil
             expandedMonths.removeAll()
             trashSelection.removeAll()
@@ -116,7 +117,7 @@ struct TaskListView: View {
         .onChange(of: appState.titleEditRequestID, initial: true) { _, id in
             guard let id else { return }
             appState.titleEditRequestID = nil
-            if id == appState.selectedItemID { openEditor(for: id, revealsRow: true, startsCompact: true) }
+            if id == appState.selectedItemID { openEditor(for: id, revealsRow: true) }
         }
         // 보이는 줄 순서를 AppState에 알려 메뉴 단축키가 보이는 할 일에만 켜지게 한다.
         // initial: true — 처음 나타날 때도 한 번 맞춘다. 순서가 바뀔 때만(완료·날짜 변경·자정 등) 다시 쓴다.
@@ -147,6 +148,7 @@ struct TaskListView: View {
                         .padding(.top, Metrics.s32)
                 } else {
                     card(sections, order: order, editor: editor)
+                        .id(appState.sidebar)
                         .padding(.horizontal, Metrics.s24)
                         .padding(.bottom, Metrics.s16)
                 }
@@ -488,7 +490,7 @@ struct TaskListView: View {
                             if canReorderRow { reorderFrames[id] = frame }
                         }
                         .onDisappear {
-                            if canReorderRow { reorderFrames[id] = nil }
+                            if canReorderRow && appState.sidebar == selection { reorderFrames[id] = nil }
                         }
                         .id(anchor)
                         .contextMenu {
@@ -700,11 +702,11 @@ struct TaskListView: View {
 
     // MARK: - 키·메뉴 동작
 
-    private func openEditor(for id: PersistentIdentifier, revealsRow: Bool = false, startsCompact: Bool = false) {
+    private func openEditor(for id: PersistentIdentifier, revealsRow: Bool = false) {
         appState.detailPopover = nil
         appState.selectedItemID = id
         inlineEditor = InlineTaskEditor(itemID: id, list: appState.sidebar, focusesTitle: true,
-                                        revealsRow: revealsRow, startsCompact: startsCompact)
+                                        revealsRow: revealsRow)
     }
 
     private func closeEditor(returnFocus: Bool = true) {

@@ -20,4 +20,27 @@ struct InlineTaskEditorTests {
         #expect(!editor.isCurrent(selection: next, list: .smart(.today), visibleOrder: [id, next]))
         #expect(!editor.isCurrent(selection: id, list: .smart(.today), visibleOrder: []))
     }
+
+    @Test func 하위_할_일이_없으면_세부사항을_접은_채로_연다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = TodoItem()
+        item.title = "일반 할 일"
+        item.deadline = day(2026, 12, 10)
+        item.isPinned = true
+        context.insert(item)
+
+        #expect(!InlineTaskEditor.showsDetailsInitially(for: item))
+    }
+
+    @Test func 하위_할_일이_있으면_세부사항을_펼친_채로_연다() throws {
+        let container = try AppSchema.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let item = TodoItem()
+        item.title = "체크리스트 할 일"
+        context.insert(item)
+        _ = try #require(SubtaskEditing.add(title: "첫 단계", to: item, in: context))
+
+        #expect(InlineTaskEditor.showsDetailsInitially(for: item))
+    }
 }

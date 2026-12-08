@@ -6,9 +6,13 @@ struct InlineTaskEditor: Equatable {
     let list: SidebarSelection
     let focusesTitle: Bool
     let revealsRow: Bool
-    var startsCompact = false
 
     func isCurrent(selection: PersistentIdentifier?, list: SidebarSelection, visibleOrder: [PersistentIdentifier]) -> Bool {
         selection == itemID && list == self.list && visibleOrder.contains(itemID)
+    }
+
+    /// 편집 카드를 처음 열 때 세부사항 패널을 펼칠지 결정한다. 하위 할 일이 있을 때만 펼친다.
+    static func showsDetailsInitially(for item: TodoItem) -> Bool {
+        !(item.subtasks ?? []).isEmpty
     }
 }
